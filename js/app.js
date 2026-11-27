@@ -43,81 +43,90 @@ function media(j, cls = '', sizes = SIZES_CARD) {
   return photoTag(j.image, j.title, sizes, cls) + svg.replace('data-fallback', 'data-fallback hidden');
 }
 
-/* ---------- 3D viewer: turntable built from the store's front & back photos ---------- */
+/* ---------- 3D viewer (js/viewer3d.js) + photo gallery ---------- */
+const jerseyPhotos = j => (j.images?.length ? j.images : [j.image]).filter(Boolean);
+
 function viewer3D(j) {
-  const imgs = (j.images?.length ? j.images : [j.image]).filter(Boolean);
+  const imgs = jerseyPhotos(j);
   if (!imgs.length) return `<div class="detail__stage">${media(j)}</div>`;
-  const [front, back] = imgs;
-  const hasBack = !!back;
   const sizes = '(max-width: 860px) 90vw, 560px';
-  return `<div class="viewer3d ${hasBack ? 'has-back' : ''}" data-viewer style="--c1:${j.colors[0]};--c2:${j.colors[1]}">
-    <div class="viewer3d__scene">
-      <div class="viewer3d__obj">
-        <div class="v3-face v3-face--front">${photoTag(front, `${j.title}, front`, sizes, '', true)}</div>
-        ${hasBack ? `<div class="v3-face v3-face--back">${photoTag(back, `${j.title}, back`, sizes, '', true)}</div>` : ''}
-      </div>
-      <div class="viewer3d__sheen" aria-hidden="true"></div>
+  return `<div class="j3d is-loading" data-j3d style="--c1:${j.colors[0]};--c2:${j.colors[1]}">
+    <div class="j3d__stage" data-j3d-stage tabindex="0" aria-label="3D view of ${esc(j.title)}. Drag or use arrow keys to turn it.">
+      <div class="j3d__poster">${photoTag(imgs[0], `${j.title}, front`, sizes, '', true)}</div>
+      <div class="j3d__photo" data-j3d-photo hidden></div>
     </div>
     <div class="viewer3d__floor" aria-hidden="true"></div>
-    <div class="viewer3d__ui">
-      <span class="viewer3d__hint"><svg class="i" viewBox="0 0 24 24"><path d="M3 12a9 4 0 0 0 18 0M21 12a9 4 0 0 0-18 0"/><path d="m17 9 4 3-4 3"/></svg>${hasBack ? 'Drag to turn · 360°' : 'Drag to tilt'}</span>
-      ${hasBack ? `<span class="seg seg--text seg--sm"><button class="seg__btn is-on" data-face="0">Front</button><button class="seg__btn" data-face="180">Back</button></span>` : ''}
+    <div class="j3d__ui">
+      <span class="j3d__hint" data-j3d-hint><span class="j3d__badge">3D</span><span data-j3d-msg>Building 3D model…</span></span>
+      <span class="seg seg--text seg--sm" data-j3d-controls hidden>
+        <button class="seg__btn is-on" data-j3d-face="front">Front</button>
+        <button class="seg__btn" data-j3d-face="back">Back</button>
+        <button class="seg__btn" data-j3d-spin aria-label="Spin">↻</button>
+      </span>
+      <button class="btn btn--ghost btn--sm" data-j3d-back hidden>Back to 3D</button>
     </div>
-  </div>`;
+  </div>
+  ${imgs.length > 1 ? `<div class="j3d__gallery" role="list" aria-label="Store photos">
+    <button class="j3d__thumb is-on" data-j3d-show="3d" role="listitem"><span class="j3d__thumb3d">3D</span><small>Model</small></button>
+    ${imgs.map((u, i) => `<button class="j3d__thumb" data-j3d-show="${i}" role="listitem">${photoTag(u, `${j.title}, photo ${i + 1}`, '72px')}<small data-j3d-label="${i}">${i === 0 ? 'Front' : 'Photo'}</small></button>`).join('')}
+  </div>` : ''}`;
 }
 
-let viewerAnim = null;
-function initViewer(root) {
-  const el = root.querySelector('[data-viewer]');
+let viewerMod = null, viewerReady = null;
+const loadViewer = () => (viewerMod ??= (globalThis.__VIEWER3D__ ? Promise.resolve(globalThis.__VIEWER3D__) : import('./viewer3d.js')).then(m => (viewerReady = m)));
+function teardownViewer() {
+  const st = $('#detail [data-j3d-stage]');
+  if (st && viewerReady) viewerReady.unmount(st);
+}
+async function initViewer(root, j) {
+  const el = root.querySelector('[data-j3d]');
   if (!el) return;
-  cancelAnimationFrame(viewerAnim);
-  const obj = el.querySelector('.viewer3d__obj');
-  const hasBack = el.classList.contains('has-back');
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let ry = hasBack && !reduce ? -200 : 0, rx = 0, target = 0, tx = 0, dragging = false, idle = true, t0 = performance.now();
-  let last = null;
-  const clampY = v => (hasBack ? v : Math.max(-38, Math.min(38, v)));
-  const paint = () => {
-    obj.style.transform = `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
-    const a = ((ry % 360) + 360) % 360;
-    el.style.setProperty('--sheen', `${50 + Math.sin(ry * Math.PI / 180) * 60}%`);
-    el.style.setProperty('--floor', (0.55 + 0.45 * Math.abs(Math.cos(ry * Math.PI / 180))).toFixed(3));
-    el.querySelectorAll('[data-face]').forEach(b => b.classList.toggle('is-on', (+b.dataset.face === 0) === (a < 90 || a > 270)));
-  };
-  const tick = now => {
-    if (!dragging) {
-      if (idle && !reduce) target = Math.round(target / 360) * 360 + Math.sin((now - t0) / 1400) * 14; // gentle sway at rest
-      ry += (target - ry) * 0.08; rx += (tx - rx) * 0.1;
-    }
-    paint();
-    viewerAnim = requestAnimationFrame(tick);
-  };
-  el.addEventListener('pointerdown', e => {
-    if (e.target.closest('button')) return;
-    dragging = true; idle = false; last = { x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId); el.classList.add('is-dragging');
+  const stage = el.querySelector('[data-j3d-stage]');
+  const msg = el.querySelector('[data-j3d-msg]');
+  const controls = el.querySelector('[data-j3d-controls]');
+  const imgs = jerseyPhotos(j).map(u => imgAt(u, 1200));
+  const mod = await loadViewer().catch(() => null);
+  if (!mod) { el.classList.remove('is-loading'); msg.textContent = '3D unavailable'; return; }
+  const res = await mod.mountJersey3D(stage, imgs, {
+    onState: ({ face }) => el.querySelectorAll('[data-j3d-face]').forEach(b => b.classList.toggle('is-on', b.dataset.j3dFace === face)),
   });
-  el.addEventListener('pointermove', e => {
-    if (!dragging) return;
-    ry = clampY(ry + (e.clientX - last.x) * 0.6);
-    rx = Math.max(-14, Math.min(14, rx - (e.clientY - last.y) * 0.25));
-    last = { x: e.clientX, y: e.clientY };
-  });
-  const end = () => {
-    if (!dragging) return;
-    dragging = false; el.classList.remove('is-dragging');
-    target = hasBack ? Math.round(ry / 180) * 180 : 0; tx = 0;
-  };
-  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  if (res.mode === 'gone') return;
+  el.classList.remove('is-loading');
+  if (res.mode === '3d') {
+    el.classList.add('is-3d');
+    controls.hidden = false;
+    msg.textContent = res.hasBack ? 'Drag to spin · 360°' : 'Drag to spin · no back photo from store';
+    const backBtn = el.querySelector('[data-j3d-face="back"]');
+    if (!res.hasBack) backBtn.title = 'The store has no photo of the back, so the reverse shows the fabric colour';
+    if (res.backIndex > 0) { const l = root.querySelector(`[data-j3d-label="${res.backIndex}"]`); if (l) l.textContent = 'Back'; }
+  } else {
+    el.classList.add('is-flat');
+    msg.textContent = res.reason === 'photo' ? 'Store photo · 3D needs a plain product shot' : 'Store photo · 3D not supported here';
+    root.querySelector('[data-j3d-show="3d"]')?.remove();
+  }
   el.addEventListener('click', e => {
-    const f = e.target.closest('[data-face]'); if (!f) return;
-    idle = false; target = Math.round(ry / 360) * 360 + +f.dataset.face;
+    const f = e.target.closest('[data-j3d-face]');
+    if (f) mod.control(stage, 'face', f.dataset.j3dFace);
+    if (e.target.closest('[data-j3d-spin]')) mod.control(stage, 'spin');
   });
-  el.addEventListener('keydown', e => {
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { idle = false; target = clampY(target + (e.key === 'ArrowLeft' ? -30 : 30)); }
+  stage.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); mod.control(stage, 'nudge', e.key === 'ArrowLeft' ? -0.5 : 0.5); }
   });
-  el.tabIndex = 0;
-  target = 0; t0 = performance.now();
-  viewerAnim = requestAnimationFrame(tick);
+}
+
+/** Gallery: show a store photo in place of the 3D model, or go back to 3D. */
+function showGalleryItem(root, which) {
+  const el = root.querySelector('[data-j3d]'); if (!el) return;
+  const photo = el.querySelector('[data-j3d-photo]');
+  const j = BY_ID[$('#detail').dataset.id];
+  root.querySelectorAll('[data-j3d-show]').forEach(b => b.classList.toggle('is-on', b.dataset.j3dShow === String(which)));
+  const showing3d = which === '3d';
+  photo.hidden = showing3d;
+  el.classList.toggle('is-photo', !showing3d);
+  el.querySelector('[data-j3d-back]').hidden = showing3d || !el.classList.contains('is-3d');
+  el.querySelector('[data-j3d-controls]').hidden = !showing3d || !el.classList.contains('is-3d');
+  el.querySelector('[data-j3d-hint]').hidden = !showing3d;
+  if (!showing3d) photo.innerHTML = photoTag(jerseyPhotos(j)[+which], `${j.title}, photo ${+which + 1}`, '(max-width: 860px) 90vw, 560px', '', true);
 }
 
 /* Subtle 3D tilt on cards as the pointer moves over them */
@@ -587,13 +596,23 @@ function openDetail(id, { keepFilters = false } = {}) {
   renderDetail(j);
   if (!dlg.open) { dlg.showModal(); dlg.scrollTop = 0; }
   const hadBack = (j.images?.length ?? 0) > 1;
-  ensureBack(id).then(() => { if (!hadBack && j.images?.length > 1 && dlg.open && dlg.dataset.id === id) renderDetail(j); });
+  ensureBack(id).then(() => { if (!hadBack && j.images?.length > 1 && dlg.open && dlg.dataset.id === id) renderDetail(j, { rebuild: true }); });
   writeURL(id);
 }
 
-function renderDetail(j) {
+function renderDetail(j, { rebuild = false } = {}) {
+  const dlg = $('#detail');
+  const oldVisual = dlg.querySelector('.detail__visual');
+  const keep = !rebuild && oldVisual && dlg.dataset.rendered === j.id;
+  if (!keep) teardownViewer();
   renderDetailHTML(j);
-  initViewer($('#detail'));
+  if (keep) {
+    // keep the live 3D model; only refresh the price history under it
+    const fresh = dlg.querySelector('.detail__visual');
+    oldVisual.querySelector('.history')?.replaceWith(fresh.querySelector('.history'));
+    fresh.replaceWith(oldVisual);
+  } else initViewer(dlg, j);
+  dlg.dataset.rendered = j.id;
 }
 function renderDetailHTML(j) {
   const dlg = $('#detail');
@@ -982,6 +1001,9 @@ function bind() {
       (navigator.clipboard?.writeText(url) || Promise.reject()).then(() => toast('Link copied'), () => toast('Copy the address bar to share'));
       return;
     }
+    const gs = e.target.closest('[data-j3d-show]');
+    if (gs) { showGalleryItem($('#detail'), gs.dataset.j3dShow); return; }
+    if (e.target.closest('[data-j3d-back]')) { showGalleryItem($('#detail'), '3d'); return; }
     const dv = e.target.closest('[data-dver]');
     if (dv) {
       const j = BY_ID[$('#detail').dataset.id];
@@ -1005,7 +1027,7 @@ function bind() {
 
   $$('dialog').forEach(d => {
     d.addEventListener('click', e => { if (e.target === d) d.close(); });
-    d.addEventListener('close', () => { if (d.id === 'detail') writeURL(null); });
+    d.addEventListener('close', () => { if (d.id === 'detail') { teardownViewer(); d.dataset.rendered = ''; writeURL(null); } });
   });
 
   addEventListener('hashchange', () => setView(location.hash === '#browse' ? 'browse' : 'home'));
@@ -1042,7 +1064,7 @@ addEventListener('jh:thumbs', e => {
       renderTray();
     }
     const open = $('#detail').open && $('#detail').dataset.id;
-    if (open && e.detail.ids.includes(open) && e.detail.kind === 'front') renderDetail(BY_ID[open]);
+    if (open && e.detail.ids.includes(open) && e.detail.kind === 'front') renderDetail(BY_ID[open], { rebuild: true });
   }, 120);
 });
 THUMBS_READY.then(ok => {
