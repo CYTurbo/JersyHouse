@@ -1,6 +1,6 @@
 import {
   CATALOG, STORES, STORE_BY_ID, QUALITY, GENERIC_QUALITY, VERSION_INFO, SIZES, KIT_TYPES,
-  LEAGUES, BRANDS, TEAMS_LIST, CURRENCIES, META, LOAD_ERROR, THUMBS_READY,
+  LEAGUES, BRANDS, TEAMS_LIST, CURRENCIES, META, LOAD_ERROR, THUMBS_READY, ensureBack,
 } from './data.js';
 import { jerseySVG, sparklineSVG } from './jersey-svg.js';
 
@@ -24,11 +24,116 @@ const store = {
 const artOf = j => ({ ...j, crest: j.team.split(/\s+/).map(w => w[0]).join('').slice(0, 4).toUpperCase(), retro: j.era === 'classic',
   colors: { p: j.colors[0], s: j.colors[1], t: j.colors[1], pattern: 'solid' } });
 
-function media(j, cls = '') {
+/** Ask the store's image CDN for the size we need (keeps photos sharp on high-DPI screens). */
+function imgAt(url, w) {
+  if (!url || url.startsWith('data:')) return url;
+  if (/cdn\.shopify|\/cdn\/shop\//.test(url)) return `${url.split('?')[0]}?width=${w}`;
+  if (/images\.puma\.com/.test(url)) return url.replace(/w_\d+,h_\d+/, `w_${w},h_${w}`);
+  return url;
+}
+function photoTag(url, alt, sizes, cls = '', eager = false) {
+  const widths = [360, 540, 800, 1200, 1600];
+  const srcset = url.startsWith('data:') ? '' : `srcset="${widths.map(w => `${esc(imgAt(url, w))} ${w}w`).join(', ')}" sizes="${sizes}"`;
+  return `<img class="photo ${cls}" src="${esc(imgAt(url, 800))}" ${srcset} alt="${esc(alt)}" ${eager ? '' : 'loading="lazy"'} decoding="async" referrerpolicy="no-referrer" />`;
+}
+const SIZES_CARD = '(max-width: 860px) 50vw, (max-width: 1400px) 25vw, 320px';
+function media(j, cls = '', sizes = SIZES_CARD) {
   const svg = jerseySVG(artOf(j)).replace('<svg ', '<svg data-fallback ');
   if (!j.image) return svg;
-  return `<img class="photo ${cls}" src="${esc(j.image)}" alt="${esc(j.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />${svg.replace('data-fallback', 'data-fallback hidden')}`;
+  return photoTag(j.image, j.title, sizes, cls) + svg.replace('data-fallback', 'data-fallback hidden');
 }
+
+/* ---------- 3D viewer: turntable built from the store's front & back photos ---------- */
+function viewer3D(j) {
+  const imgs = (j.images?.length ? j.images : [j.image]).filter(Boolean);
+  if (!imgs.length) return `<div class="detail__stage">${media(j)}</div>`;
+  const [front, back] = imgs;
+  const hasBack = !!back;
+  const sizes = '(max-width: 860px) 90vw, 560px';
+  return `<div class="viewer3d ${hasBack ? 'has-back' : ''}" data-viewer style="--c1:${j.colors[0]};--c2:${j.colors[1]}">
+    <div class="viewer3d__scene">
+      <div class="viewer3d__obj">
+        <div class="v3-face v3-face--front">${photoTag(front, `${j.title}, front`, sizes, '', true)}</div>
+        ${hasBack ? `<div class="v3-face v3-face--back">${photoTag(back, `${j.title}, back`, sizes, '', true)}</div>` : ''}
+      </div>
+      <div class="viewer3d__sheen" aria-hidden="true"></div>
+    </div>
+    <div class="viewer3d__floor" aria-hidden="true"></div>
+    <div class="viewer3d__ui">
+      <span class="viewer3d__hint"><svg class="i" viewBox="0 0 24 24"><path d="M3 12a9 4 0 0 0 18 0M21 12a9 4 0 0 0-18 0"/><path d="m17 9 4 3-4 3"/></svg>${hasBack ? 'Drag to turn · 360°' : 'Drag to tilt'}</span>
+      ${hasBack ? `<span class="seg seg--text seg--sm"><button class="seg__btn is-on" data-face="0">Front</button><button class="seg__btn" data-face="180">Back</button></span>` : ''}
+    </div>
+  </div>`;
+}
+
+let viewerAnim = null;
+function initViewer(root) {
+  const el = root.querySelector('[data-viewer]');
+  if (!el) return;
+  cancelAnimationFrame(viewerAnim);
+  const obj = el.querySelector('.viewer3d__obj');
+  const hasBack = el.classList.contains('has-back');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let ry = hasBack && !reduce ? -200 : 0, rx = 0, target = 0, tx = 0, dragging = false, idle = true, t0 = performance.now();
+  let last = null;
+  const clampY = v => (hasBack ? v : Math.max(-38, Math.min(38, v)));
+  const paint = () => {
+    obj.style.transform = `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+    const a = ((ry % 360) + 360) % 360;
+    el.style.setProperty('--sheen', `${50 + Math.sin(ry * Math.PI / 180) * 60}%`);
+    el.style.setProperty('--floor', (0.55 + 0.45 * Math.abs(Math.cos(ry * Math.PI / 180))).toFixed(3));
+    el.querySelectorAll('[data-face]').forEach(b => b.classList.toggle('is-on', (+b.dataset.face === 0) === (a < 90 || a > 270)));
+  };
+  const tick = now => {
+    if (!dragging) {
+      if (idle && !reduce) target = Math.round(target / 360) * 360 + Math.sin((now - t0) / 1400) * 14; // gentle sway at rest
+      ry += (target - ry) * 0.08; rx += (tx - rx) * 0.1;
+    }
+    paint();
+    viewerAnim = requestAnimationFrame(tick);
+  };
+  el.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    dragging = true; idle = false; last = { x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId); el.classList.add('is-dragging');
+  });
+  el.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    ry = clampY(ry + (e.clientX - last.x) * 0.6);
+    rx = Math.max(-14, Math.min(14, rx - (e.clientY - last.y) * 0.25));
+    last = { x: e.clientX, y: e.clientY };
+  });
+  const end = () => {
+    if (!dragging) return;
+    dragging = false; el.classList.remove('is-dragging');
+    target = hasBack ? Math.round(ry / 180) * 180 : 0; tx = 0;
+  };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('click', e => {
+    const f = e.target.closest('[data-face]'); if (!f) return;
+    idle = false; target = Math.round(ry / 360) * 360 + +f.dataset.face;
+  });
+  el.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { idle = false; target = clampY(target + (e.key === 'ArrowLeft' ? -30 : 30)); }
+  });
+  el.tabIndex = 0;
+  target = 0; t0 = performance.now();
+  viewerAnim = requestAnimationFrame(tick);
+}
+
+/* Subtle 3D tilt on cards as the pointer moves over them */
+function bindTilt(container) {
+  container.addEventListener('pointermove', e => {
+    const m = e.target.closest('.card__media, .podium__media'); if (!m || e.pointerType !== 'mouse') return;
+    const r = m.getBoundingClientRect();
+    m.style.setProperty('--tx', `${(((e.clientY - r.top) / r.height) - 0.5) * -10}deg`);
+    m.style.setProperty('--ty', `${(((e.clientX - r.left) / r.width) - 0.5) * 14}deg`);
+  });
+  container.addEventListener('pointerout', e => {
+    const m = e.target.closest('.card__media, .podium__media');
+    if (m && !m.contains(e.relatedTarget)) { m.style.removeProperty('--tx'); m.style.removeProperty('--ty'); }
+  });
+}
+
 // Swap to drawn kit art when a store photo fails to load
 document.addEventListener('error', e => {
   const img = e.target;
@@ -287,6 +392,7 @@ function toggle(key, label, on) {
    Rendering — cards
    ========================================================================== */
 function sizeStrip(offers) {
+  if (offers.every(o => !Object.keys(o.sizes).length)) return '<span class="sz sz--note">Sizes on store page</span>';
   return SIZES.slice(0, 7).map(s => {
     const any = offers.some(o => o.inStock && o.sizes[s]);
     return `<span class="sz ${any ? '' : 'is-out'}" title="${s}: ${any ? 'in stock' : 'not available'}">${s}</span>`;
@@ -379,8 +485,12 @@ function renderChips() {
   dot.hidden = !chips.length; dot.textContent = chips.length;
   $$('#leagueRail .rail__item').forEach(b => {
     const v = b.dataset.league;
-    if (b.dataset.quick) b.classList.toggle('is-on', f.era.length === 1 && f.era[0] === 'classic' && !f.league.length);
-    else b.classList.toggle('is-on', v === '' ? !f.league.length && !(f.era.length === 1 && f.era[0] === 'classic') : f.league.length === 1 && f.league[0] === v);
+    const classic = f.era.length === 1 && f.era[0] === 'classic';
+    const inIds = STORES.filter(s => s.country === 'IN').map(s => s.id);
+    const india = f.store.length > 0 && f.store.every(id => inIds.includes(id));
+    if (b.dataset.quick === 'classic') b.classList.toggle('is-on', classic && !f.league.length);
+    else if (b.dataset.quick === 'india') b.classList.toggle('is-on', india && !f.league.length);
+    else b.classList.toggle('is-on', v === '' ? !f.league.length && !classic && !f.store.length : f.league.length === 1 && f.league[0] === v);
   });
 }
 
@@ -435,7 +545,7 @@ function renderHome() {
     return `<li class="podium" style="--c1:${j.colors[0]};--c2:${j.colors[1]}">
       <button class="podium__media ${j.image ? 'has-photo' : ''}" data-open="${j.id}" aria-label="View ${esc(j.title)}">
         <span class="podium__rank" aria-hidden="true">${i + 1}</span>
-        ${media(j)}
+        ${media(j, '', '(max-width: 860px) 42vw, 30vw')}
       </button>
       <div class="podium__body">
         <p class="card__meta">${esc(j.league)} <span>·</span> ${esc(j.brand)}</p>
@@ -453,8 +563,11 @@ function renderHome() {
   const counts = Object.fromEntries(LEAGUES.map(l => [l, CATALOG.filter(j => j.league === l).length]));
   const railItems = LEAGUES.map(l => `<button class="rail__item" data-league="${esc(l)}">${esc(l)} <span>${counts[l]}</span></button>`).join('') +
     `<button class="rail__item rail__item--alt" data-quick="classic">Classics <span>${CATALOG.filter(j => j.era === 'classic').length}</span></button>`;
-  $('#homeRail').innerHTML = railItems;
-  $('#leagueRail').innerHTML = `<button class="rail__item" data-league="">All <span>${CATALOG.length}</span></button>` + railItems;
+  const inStores = STORES.filter(s => s.country === 'IN').map(s => s.id);
+  const inCount = CATALOG.filter(j => j.offers.some(o => inStores.includes(o.storeId))).length;
+  const indiaItem = inCount ? `<button class="rail__item rail__item--india" data-quick="india">🇮🇳 Sold in India <span>${inCount}</span></button>` : '';
+  $('#homeRail').innerHTML = indiaItem + railItems;
+  $('#leagueRail').innerHTML = `<button class="rail__item" data-league="">All <span>${CATALOG.length}</span></button>` + indiaItem + railItems;
 }
 
 /* ==========================================================================
@@ -473,10 +586,16 @@ function openDetail(id, { keepFilters = false } = {}) {
   }
   renderDetail(j);
   if (!dlg.open) { dlg.showModal(); dlg.scrollTop = 0; }
+  const hadBack = (j.images?.length ?? 0) > 1;
+  ensureBack(id).then(() => { if (!hadBack && j.images?.length > 1 && dlg.open && dlg.dataset.id === id) renderDetail(j); });
   writeURL(id);
 }
 
 function renderDetail(j) {
+  renderDetailHTML(j);
+  initViewer($('#detail'));
+}
+function renderDetailHTML(j) {
   const dlg = $('#detail');
   const versions = versionsOf(j.offers);
   let offers = j.offers.filter(o => detailState.version === 'all' || o.version === detailState.version);
@@ -501,7 +620,7 @@ function renderDetail(j) {
 
     <div class="detail__grid">
       <div class="detail__visual">
-        <div class="detail__stage ${j.image ? 'has-photo' : ''}">${media(j, 'photo--lg')}</div>
+        ${viewer3D(j)}
         <div class="history">
           <div class="history__head">
             <span>Lowest listed price</span>
@@ -580,7 +699,7 @@ function renderDetail(j) {
 
 function offerRow(o, isBest, size) {
   const s = STORE_BY_ID[o.storeId] || { name: o.storeId, tone: '#999', type: '' };
-  const sizes = SIZES.slice(0, 7).filter(z => z in o.sizes || !Object.keys(o.sizes).length)
+  const sizes = !Object.keys(o.sizes).length ? '' : SIZES.slice(0, 7).filter(z => z in o.sizes)
     .map(z => `<span class="sz ${o.sizes[z] && o.inStock ? '' : 'is-out'} ${size === z ? 'is-sel' : ''}">${z}</span>`).join('');
   return `<li class="offer ${isBest ? 'is-best' : ''} ${o.inStock ? '' : 'is-oos'}">
     <div class="offer__store">
@@ -764,6 +883,7 @@ function bind() {
     });
   });
   $('#moreBtn').addEventListener('click', appendPage);
+  bindTilt($('#grid')); bindTilt($('#top3'));
 
   // Filters
   const body = $('#filterBody');
@@ -833,8 +953,9 @@ function bind() {
   // League rails (home + browse)
   const railClick = e => {
     const b = e.target.closest('.rail__item'); if (!b) return;
-    if (b.dataset.quick === 'classic') { state.f.era = ['classic']; state.f.league = []; }
-    else { state.f.league = b.dataset.league ? [b.dataset.league] : []; state.f.era = []; }
+    if (b.dataset.quick === 'india') { state.f.store = STORES.filter(s => s.country === 'IN').map(s => s.id); state.f.league = []; state.f.era = []; }
+    else if (b.dataset.quick === 'classic') { state.f.era = ['classic']; state.f.league = []; state.f.store = []; }
+    else { state.f.league = b.dataset.league ? [b.dataset.league] : []; state.f.era = []; state.f.store = []; }
     if (state.view !== 'browse') setView('browse'); else update();
   };
   $('#leagueRail').addEventListener('click', railClick);
@@ -910,6 +1031,20 @@ if (LOAD_ERROR) {
   $('#top3').innerHTML = `<li class="empty empty--small"><h3>Couldn’t load the catalogue</h3><p>data/catalog.json is missing or unreachable. Run <code>node scripts/fetch-catalog.mjs</code> and reload.</p></li>`;
 }
 if (deepLink && BY_ID[deepLink]) openDetail(deepLink);
+// Preview builds: photos arrive in chunks; refresh what's on screen as they land
+let thumbTimer;
+addEventListener('jh:thumbs', e => {
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(() => {
+    if (e.detail.kind === 'front') {
+      renderHome();
+      if (state.view === 'browse') renderGrid({ keepPage: true });
+      renderTray();
+    }
+    const open = $('#detail').open && $('#detail').dataset.id;
+    if (open && e.detail.ids.includes(open) && e.detail.kind === 'front') renderDetail(BY_ID[open]);
+  }, 120);
+});
 THUMBS_READY.then(ok => {
   if (!ok) return;
   renderHome();

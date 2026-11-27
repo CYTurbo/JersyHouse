@@ -1,5 +1,35 @@
 {
-  "_readme": "Listings checked by hand, for stores without a public product feed. Add a store once under 'stores', then one entry per jersey under 'listings'. Keep 'checked' up to date: the site shows it next to the price.",
-  "stores": [],
-  "listings": []
+  "_readme": "Listings checked by hand, for stores without a public product feed. Add a store once under 'stores', then one entry per jersey under 'listings'. Keep 'checked' up to date: the site shows it next to the price. Prices here were read from the stores' own pages as shown in search results on the date given, so confirm at the store before buying.",
+  "stores": [
+    { "id": "adidas-in", "name": "adidas India", "host": "www.adidas.co.in", "url": "https://www.adidas.co.in",
+      "currency": "INR", "country": "IN", "type": "Official brand store", "official": true },
+    { "id": "nike-in", "name": "Nike India", "host": "www.nike.in", "url": "https://www.nike.in",
+      "currency": "INR", "country": "IN", "type": "Official brand store", "official": true }
+  ],
+  "listings": [
+    { "storeId": "adidas-in", "title": "adidas Real Madrid 25/26 Home Jersey", "price": 4619.5, "rrp": 6599, "version": "Fan",
+      "url": "https://www.adidas.co.in/real-madrid-25-26-home-jersey/JJ1931.html", "checked": "27 Nov 2026" },
+    { "storeId": "adidas-in", "title": "adidas Real Madrid 25/26 Home Authentic Jersey", "price": 8599, "rrp": 8599, "version": "Player",
+      "url": "https://www.adidas.co.in/real-madrid-25-26-home-authentic-jersey/JV5918.html", "checked": "27 Nov 2026" },
+    { "storeId": "adidas-in", "title": "adidas Manchester United 25/26 Home Jersey", "price": 4619.5, "rrp": 6599, "version": "Fan",
+      "url": "https://www.adidas.co.in/home_kit-football", "checked": "27 Nov 2026" },
+    { "storeId": "adidas-in", "title": "adidas Manchester United 25/26 Home Authentic Jersey", "price": 6019.5, "rrp": 8599, "version": "Player",
+      "url": "https://www.adidas.co.in/home_kit-football", "checked": "27 Nov 2026" },
+    { "storeId": "adidas-in", "title": "adidas Liverpool 25/26 Home Jersey", "price": 4619.5, "rrp": 6599, "version": "Fan",
+      "url": "https://www.adidas.co.in/home_kit-football", "checked": "27 Nov 2026" },
+    { "storeId": "adidas-in", "title": "adidas Arsenal 25/26 Home Jersey", "price": 4619.5, "rrp": 6599, "version": "Fan",
+      "url": "https://www.adidas.co.in/arsenal-25-26-home-jersey/JI9517.html", "checked": "27 Nov 2026" },
+    { "storeId": "adidas-in", "title": "adidas Juventus 25/26 Home Jersey", "price": 4199.5, "rrp": 5999, "version": "Fan",
+      "url": "https://www.adidas.co.in/juventus-25-26-home-jersey/JJ4320.html", "checked": "27 Nov 2026" },
+    { "storeId": "adidas-in", "title": "adidas FC Bayern 25/26 Home Jersey", "price": 4199.5, "rrp": 5999, "version": "Fan",
+      "url": "https://www.adidas.co.in/fc-bayern-25-26-home-jersey/JJ2137.html", "checked": "27 Nov 2026" },
+    { "storeId": "adidas-in", "title": "adidas Argentina 2026 Home Jersey", "price": 6599, "rrp": 6599, "version": "Fan",
+      "url": "https://www.adidas.co.in/argentina-26-home-jersey/JM8396.html", "checked": "27 Nov 2026" },
+    { "storeId": "nike-in", "title": "Nike FC Barcelona 2025/26 Stadium Home Replica Shirt", "price": 4695, "rrp": 4695, "version": "Fan", "inStock": false,
+      "url": "https://www.nike.in/nike-f-c-barcelona-2025-26-stadium-home-men-s-dri-fit-football-replica-shirt/p/25015590", "checked": "27 Nov 2026" },
+    { "storeId": "nike-in", "title": "Nike England 2026 Stadium Home Replica Shirt", "price": 3567, "rrp": 5095, "version": "Fan", "inStock": false,
+      "url": "https://www.nike.in/nike-england-2026-stadium-home-men-s-dri-fit-football-replica-shirt/p/26040298", "checked": "27 Nov 2026" },
+    { "storeId": "nike-in", "title": "Nike Brazil 2026 Stadium Home Replica Shirt", "price": 5095, "rrp": 5095, "version": "Fan",
+      "url": "https://www.nike.in/nike-brazil-2026-stadium-home-men-s-dri-fit-football-replica-shirt/p/26040349", "checked": "27 Nov 2026" }
+  ]
 }

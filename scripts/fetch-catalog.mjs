@@ -18,7 +18,7 @@ import { findTeam, norm } from './teams.mjs';
 const OUT = new URL('../data/catalog.json', import.meta.url);
 const HISTORY = new URL('../data/history.json', import.meta.url);
 const UA = 'JerseyHouseBot/1.0 (price comparison; respects robots.txt)';
-const PAUSE_MS = 900;
+const PAUSE_MS = 1200;
 
 // Approximate FX to USD. Update occasionally; prices are also shown in the
 // store's own currency on every listing so nothing depends on these alone.
@@ -58,7 +58,10 @@ async function getJSON(url) {
     try {
       const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
       if (res.status === 404) return null;
-      if (res.status === 429) { await sleep(5000 * attempt); continue; }
+      if (res.status === 429) {
+        if (attempt === 3) { console.warn(`  ! ${url}: rate-limited (429), skipped`); return null; }
+        await sleep(15000 * attempt); continue;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return await res.json();
     } catch (e) {
@@ -103,7 +106,10 @@ async function jsonLdProducts(store, path, maxPages) {
         const u = new URL(item.url);
         out.push({
           id: u.pathname, title: item.name, handle: u.pathname, url: item.url, vendor: item.brand?.name ?? '',
-          options: [], tags: '', images: item.image ? [{ src: String(item.image).replace(/w_2000,h_2000/, 'w_600,h_600') }] : [],
+          options: [], tags: '', images: item.image ? (/\/global\/\d+\/\d+\/[^/]+\/fnd\//.test(item.image)
+            // PUMA's CDN has flat front (fv) and back (bv) shots beside the model photo
+            ? ['fv', 'bv'].map(v => ({ width: 2000, src: String(item.image).replace(/(\/global\/\d+\/\d+\/)[^/]+(\/fnd\/)/, `$1${v}$2`) })).concat({ width: 2000, src: String(item.image) })
+            : [{ width: 2000, src: String(item.image) }]) : [],
           variants: [{ price: String(item.offers.price), compare_at_price: null, available: /InStock/i.test(item.offers.availability ?? '') }],
         });
       }
@@ -276,11 +282,16 @@ function parseProduct(store, p) {
       sizes,
       inStock: avail.length > 0,
       printing: printingOf(p.title),
-      image: p.images?.[0]?.src ? (/cdn\.shopify|\/cdn\/shop\//.test(p.images[0].src) ? `${p.images[0].src.split('?')[0]}?width=600` : p.images[0].src) : null,
+      image: p.images?.[0]?.src ? cleanImg(p.images[0].src) : null,
+      images: (p.images ?? []).slice(0, 4).map(i => cleanImg(i.src)),
+      imgW: Math.min(...(p.images ?? []).slice(0, 2).map(i => i.width || 0), 99999) || 0,
       checked: p.checked ?? null,
     },
   };
 }
+
+// Full-resolution image URL without size parameters; the site requests the size it needs.
+const cleanImg = u => (/cdn\.shopify|\/cdn\/shop\//.test(u) ? u.split('?')[0] : u);
 
 const slug = s => norm(s).replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
@@ -365,8 +376,12 @@ async function main() {
       id, team: g.team.name, league: g.team.league, national: g.team.national, colors: g.team.colors,
       kit: g.kit, season: g.season.label, seasonStart: g.season.start, era: g.era, fit: g.fit, brand,
       title: `${g.team.name} ${g.kit} ${g.season.label}${g.fit === 'Women' ? " (Women's)" : ''}`,
-      image: (offers.find(o => o.image && o.inStock) || offers.find(o => o.image))?.image ?? null,
-      offers: offers.map(({ handle, ...o }) => ({ ...o, handle })),
+      ...(() => {
+        // Prefer a front+back photo set, then the sharpest source, then in-stock listings
+        const pick = [...offers].sort((a, b) => ((b.images.length > 1) - (a.images.length > 1)) || (Math.min(b.imgW, 1600) - Math.min(a.imgW, 1600)) || (b.inStock - a.inStock))[0];
+        return { image: pick?.image ?? null, images: pick?.images?.length ? pick.images : (pick?.image ? [pick.image] : []) };
+      })(),
+      offers: offers.map(({ handle, images, imgW, ...o }) => ({ ...o, handle })),
       minPrice, maxPrice: Math.max(...pool.map(o => o.price)),
       storeCount: new Set(offers.map(o => o.storeId)).size,
       inStock: inStock.length > 0,
