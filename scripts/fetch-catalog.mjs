@@ -22,7 +22,7 @@ const PAUSE_MS = 900;
 
 // Approximate FX to USD. Update occasionally; prices are also shown in the
 // store's own currency on every listing so nothing depends on these alone.
-const FX_TO_USD = { USD: 1, GBP: 1.27, EUR: 1.08 };
+const FX_TO_USD = { USD: 1, GBP: 1.27, EUR: 1.08, INR: 1 / 84.5 };
 
 /* kind: 'retail'  — new stock (current kits and official retro reissues)
          'resale'  — vintage / pre-owned specialists                    */
@@ -32,6 +32,13 @@ const STORES = [
     bestSellers: ['best-sellers'] },
   { id: 'prodirect', name: 'Pro:Direct Sport', host: 'www.prodirectsport.com', currency: 'GBP', country: 'UK', kind: 'retail',
     type: 'Authorised retailer', collections: ['football-home-kits', 'football-away-kits', 'football-third-kits'] },
+  { id: 'lovell', name: 'Lovell Sports', host: 'www.lovellsports.com', currency: 'GBP', country: 'UK', kind: 'retail',
+    type: 'Authorised retailer', collections: [{ handle: 'football-kits', pages: 8 }, 'international-shirts'] },
+  { id: 'pumain', name: 'PUMA India', host: 'in.puma.com', currency: 'INR', country: 'IN', kind: 'retail', official: true,
+    type: 'Official brand store', source: 'jsonld',
+    pages: [['sports/sports-football/football-clothing', 10], ['sports/sports-football/national-teams', 3], ['sports/sports-football/bengaluru-fc', 1]] },
+  { id: 'six5six', name: 'SIX5SIX', host: 'six5sixsport.com', publicHost: 'six5six.in', currency: 'INR', country: 'IN', kind: 'retail', official: true,
+    type: 'Official ISL kit maker', collections: [{ handle: null, pages: 3 }], onlyLeague: 'Indian Super League' },
   { id: 'copa', name: 'COPA', host: 'www.copafootball.com', currency: 'EUR', country: 'NL', kind: 'retail',
     type: 'Retro reissue label', collections: ['retro-football-shirts'],
     bestSellers: ['bestsellers-clubs', 'bestsellers-nations'] },
@@ -64,7 +71,8 @@ async function getJSON(url) {
 async function collectionProducts(store, handle, maxPages = MAX_PAGES) {
   const out = [];
   for (let page = 1; page <= maxPages; page++) {
-    const data = await getJSON(`https://${store.host}/collections/${handle}/products.json?limit=250&page=${page}`);
+    const path = handle ? `/collections/${handle}/products.json` : '/products.json';
+    const data = await getJSON(`https://${store.host}${path}?limit=250&page=${page}`);
     const items = data?.products ?? [];
     out.push(...items);
     if (items.length < 250) break;
@@ -72,11 +80,50 @@ async function collectionProducts(store, handle, maxPages = MAX_PAGES) {
   return out;
 }
 
+/* Official brand sites that publish schema.org Product data on their listing
+   pages (the same structured data they publish for search engines). */
+async function getText(url) {
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html' } });
+    return res.ok ? await res.text() : null;
+  } catch (e) { console.warn(`  ! ${url}: ${e.message}`); return null; } finally { await sleep(PAUSE_MS * 1.5); }
+}
+async function jsonLdProducts(store, path, maxPages) {
+  const out = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const html = await getText(`https://${store.host}/in/en/${path}${page > 1 ? `?page=${page}` : ''}`);
+    if (!html) break;
+    let found = 0;
+    for (const m of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+      let d; try { d = JSON.parse(m[1]); } catch { continue; }
+      if (d['@type'] !== 'ItemList') continue;
+      for (const { item } of d.itemListElement ?? []) {
+        if (!item?.url || !item.offers) continue;
+        found++;
+        const u = new URL(item.url);
+        out.push({
+          id: u.pathname, title: item.name, handle: u.pathname, url: item.url, vendor: item.brand?.name ?? '',
+          options: [], tags: '', images: item.image ? [{ src: String(item.image).replace(/w_2000,h_2000/, 'w_600,h_600') }] : [],
+          variants: [{ price: String(item.offers.price), compare_at_price: null, available: /InStock/i.test(item.offers.availability ?? '') }],
+        });
+      }
+    }
+    if (!found) break;
+  }
+  return out;
+}
+
+/* Listings checked by hand (for stores without a public feed): data/manual-listings.json */
+async function manualListings() {
+  try { return JSON.parse(await readFile(new URL('../data/manual-listings.json', import.meta.url), 'utf8')); }
+  catch { return { stores: [], listings: [] }; }
+}
+
 /* -------------------------------------------------------------- parsing -- */
 const word = s => new RegExp(`(^|[^a-z0-9])(${s})([^a-z0-9]|$)`);
 const NOT_A_SHIRT = word([
   'shorts?', 'socks?', 'jackets?', 'track ?top', 'track ?pants?', 'tracksuit', 'hoodie', 'sweatshirt', 'sweat', 't-shirt', 'tee',
-  'polo', 'training', 'pre-match', 'prematch', 'warm-?up', 'anthem', 'drill', 'bench coat', 'coat', 'scarf', 'cap', 'hat',
+  'polo', 'training', 'pre-match', 'pre match', 'prematch', 'black ?out', 'warm-?up', 'anthem', 'drill', 'bench coat', 'coat', 'scarf', 'cap', 'hat',
   'poster', 'card', 'trophy', 'ball', 'mini ?kit', 'baby', 'infant', 'bib', 'box set', 'windrunner', 'windbreaker', 'gilet', 'vest',
   'sweater', 'half zip', 'quarter zip', '1/4 zip', 'pants', 'bottoms', 'boots?', 'gloves', 'shin', 'bag', 'mug', 'badge', 'pin',
   'flag', 'keyring', 'framed?', 'book', 'sticker', 'towel', 'pyjamas?', 'robe', 'singlet', 'tank', 'beanie', 'backpack',
@@ -170,7 +217,7 @@ const CURRENT_FROM = new Date().getUTCFullYear() - 1; // e.g. 2025 when run in 2
 function parseProduct(store, p) {
   const tags = Array.isArray(p.tags) ? p.tags.join(',') : String(p.tags ?? '');
   const t = norm(p.title);
-  if (NOT_A_SHIRT.test(t) || KIDS_TAG.test(tags)) return null;
+  if (NOT_A_SHIRT.test(t) || /overshirt|t-shirt|tshirt/.test(t) || KIDS_TAG.test(tags)) return null;
   if (store.id === 'prodirect' && !/subtype_shirts/.test(tags)) return null;
   if (/goatskins/i.test(p.vendor)) return null; // host-city box sets, not team kits
 
@@ -183,7 +230,9 @@ function parseProduct(store, p) {
   }
   if (!team) return null;
 
-  const season = seasonOf(t);
+  if (store.onlyLeague && team.league !== store.onlyLeague) return null;
+  let season = seasonOf(t);
+  if (!season && store.official) season = { label: 'Current', start: CURRENT_FROM + 1 };
   if (!season) return null;
   const era = season.start >= CURRENT_FROM && season.label !== 'Heritage' ? 'current' : 'classic';
   const fit = word("women'?s|womens|ladies").test(t) && !/women'?s team/.test(t) ? 'Women' : 'Men';
@@ -214,7 +263,7 @@ function parseProduct(store, p) {
     offer: {
       storeId: store.id,
       handle: p.handle,
-      url: `https://${store.host}/products/${p.handle}`,
+      url: p.url ?? `https://${store.publicHost ?? store.host}/products/${p.handle}`,
       title: p.title,
       version, condition,
       brand: brandOf(p.vendor, p.title),
@@ -227,8 +276,8 @@ function parseProduct(store, p) {
       sizes,
       inStock: avail.length > 0,
       printing: printingOf(p.title),
-      image: p.images?.[0]?.src ? `${p.images[0].src.split('?')[0]}?width=600` : null,
-      updated: p.updated_at,
+      image: p.images?.[0]?.src ? (/cdn\.shopify|\/cdn\/shop\//.test(p.images[0].src) ? `${p.images[0].src.split('?')[0]}?width=600` : p.images[0].src) : null,
+      checked: p.checked ?? null,
     },
   };
 }
@@ -245,8 +294,14 @@ async function main() {
     console.log(`→ ${store.name}`);
     const seen = new Set();
     let kept = 0;
-    for (const handle of store.collections) {
-      const products = await collectionProducts(store, handle);
+    const sources = store.source === 'jsonld'
+      ? store.pages.map(([path, n]) => ({ label: path, load: () => jsonLdProducts(store, path, n) }))
+      : (store.collections ?? []).map(c => {
+          const { handle, pages } = typeof c === 'string' ? { handle: c, pages: MAX_PAGES } : c;
+          return { label: handle ?? 'all products', load: () => collectionProducts(store, handle, pages) };
+        });
+    for (const { label: handle, load } of sources) {
+      const products = await load();
       for (const p of products) {
         if (seen.has(p.id)) continue;
         seen.add(p.id);
@@ -264,6 +319,26 @@ async function main() {
       const products = await collectionProducts(store, handle, 1);
       bestLists.push({ storeId: store.id, handle, handles: products.map(p => p.handle), parsed: products.map(p => parseProduct(store, p)) });
     }
+  }
+
+  // Hand-checked listings
+  const manual = await manualListings();
+  for (const ms of manual.stores ?? []) STORES.push({ ...ms, kind: ms.kind ?? 'retail', manual: true });
+  for (const l of manual.listings ?? []) {
+    const store = STORES.find(s => s.id === l.storeId);
+    if (!store) { console.warn(`  ! manual listing for unknown store ${l.storeId}`); continue; }
+    const sizes = l.sizes ?? [];
+    const parsed = parseProduct({ ...store, currency: l.currency ?? store.currency }, {
+      id: l.url, title: l.title, handle: l.url, url: l.url, vendor: l.brand ?? '', tags: '', checked: l.checked,
+      options: sizes.length ? [{ name: 'Size' }] : [], images: l.image ? [{ src: l.image }] : [],
+      variants: sizes.length ? sizes.map(z => ({ option1: z, price: String(l.price), compare_at_price: l.rrp ? String(l.rrp) : null, available: l.inStock !== false }))
+        : [{ price: String(l.price), compare_at_price: l.rrp ? String(l.rrp) : null, available: l.inStock !== false }],
+    });
+    if (!parsed) { console.warn(`  ! could not parse manual listing: ${l.title}`); continue; }
+    if (l.version) parsed.offer.version = l.version;
+    let g = groups.get(parsed.key);
+    if (!g) groups.set(parsed.key, g = { ...parsed, offers: [] });
+    g.offers.push(parsed.offer);
   }
 
   // Build jerseys
@@ -320,7 +395,7 @@ async function main() {
   const catalog = {
     generatedAt: new Date().toISOString(),
     fxToUSD: FX_TO_USD,
-    stores: STORES.map(({ collections, bestSellers, ...s }) => ({ ...s, url: `https://${s.host}`, ...storeStats[s.id] })),
+    stores: STORES.map(({ collections, bestSellers, pages, source, ...s }) => ({ ...s, url: s.url ?? `https://${s.publicHost ?? s.host}`, ...storeStats[s.id] })),
     jerseys,
   };
   await mkdir(new URL('../data/', import.meta.url), { recursive: true });

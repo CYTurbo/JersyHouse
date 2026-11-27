@@ -1,0 +1,5 @@
+{
+  "_readme": "Listings checked by hand, for stores without a public product feed. Add a store once under 'stores', then one entry per jersey under 'listings'. Keep 'checked' up to date: the site shows it next to the price.",
+  "stores": [],
+  "listings": []
+}

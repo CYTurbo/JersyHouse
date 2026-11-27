@@ -5,7 +5,7 @@
 
 const PL = 'Premier League', EFL = 'Championship', LL = 'La Liga', SA = 'Serie A', BL = 'Bundesliga',
   L1 = 'Ligue 1', ED = 'Eredivisie', PT = 'Primeira Liga', SC = 'Scottish Premiership', MLS = 'MLS',
-  SPL = 'Saudi Pro League', SAM = 'South America', INT = 'International';
+  SPL = 'Saudi Pro League', SAM = 'South America', INT = 'International', ISL = 'Indian Super League';
 
 export const TEAMS = [
   // Premier League
@@ -120,6 +120,21 @@ export const TEAMS = [
   ['Corinthians', SAM, ['#ffffff', '#000000'], 'corinthians'],
   ['Santos', SAM, ['#ffffff', '#000000'], 'santos'],
   ['Atlético Nacional', SAM, ['#0b7a3e', '#ffffff'], 'atletico nacional'],
+  // Indian Super League
+  ['Kerala Blasters', ISL, ['#fcd116', '#1d3c8f'], 'kerala blasters', 'kbfc', 'kerala blasters fc'],
+  ['Chennaiyin FC', ISL, ['#1d4f9c', '#e8b923'], 'chennaiyin', 'chennaiyin fc'],
+  ['SC Delhi', ISL, ['#c8102e', '#ffffff'], 'sc delhi'],
+  ['Bengaluru FC', ISL, ['#1d3c8f', '#ffffff'], 'bengaluru fc', 'bengaluru football club', 'bfc'],
+  ['Mumbai City FC', ISL, ['#5ab1e6', '#1b2a4a'], 'mumbai city', 'mumbai city fc'],
+  ['Mohun Bagan SG', ISL, ['#7a1f2b', '#0b6b3a'], 'mohun bagan', 'mohun bagan super giant', 'mbsg'],
+  ['East Bengal', ISL, ['#c8102e', '#fcd116'], 'east bengal'],
+  ['FC Goa', ISL, ['#f36c21', '#1d2c5e'], 'fc goa'],
+  ['Odisha FC', ISL, ['#4b2e83', '#ffffff'], 'odisha fc', 'odisha'],
+  ['Jamshedpur FC', ISL, ['#c8102e', '#ffffff'], 'jamshedpur', 'jamshedpur fc'],
+  ['NorthEast United', ISL, ['#000000', '#c8102e'], 'northeast united', 'north east united', 'neufc'],
+  ['Punjab FC', ISL, ['#c8102e', '#ffffff'], 'punjab fc'],
+  ['Hyderabad FC', ISL, ['#fcd116', '#000000'], 'hyderabad fc'],
+  ['Inter Kashi', ISL, ['#1d2c5e', '#f36c21'], 'inter kashi'],
   // National teams
   ['Argentina', INT, ['#75aadb', '#ffffff'], 'argentina'],
   ['Brazil', INT, ['#fedf00', '#009b3a'], 'brazil', 'brasil'],

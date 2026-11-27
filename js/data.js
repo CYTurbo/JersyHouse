@@ -20,12 +20,25 @@ if (!raw) {
 
 export const META = { generatedAt: raw.generatedAt, fx: raw.fxToUSD };
 
+/* Optional pre-packed thumbnails ({jerseyId: dataURI} chunks), used where
+   store images can't be loaded directly (e.g. sandboxed previews). */
+export const THUMBS_READY = (async () => {
+  const files = globalThis.__THUMB_FILES__;
+  if (!files?.length) return false;
+  try {
+    const parts = await Promise.all(files.map(f => fetch(f).then(r => r.json())));
+    const map = Object.assign({}, ...parts);
+    for (const j of raw.jerseys) if (map[j.id]) j.image = map[j.id];
+    return true;
+  } catch { return false; }
+})();
+
 const TONES = ['#d9c08a', '#7fd49a', '#8ab4ff', '#e9a8c9', '#f2b66d', '#c9a3ff', '#9fd8d4'];
 export const STORES = raw.stores.map((s, i) => ({ ...s, tone: TONES[i % TONES.length] }));
 export const STORE_BY_ID = Object.fromEntries(STORES.map(s => [s.id, s]));
 export const CATALOG = raw.jerseys;
 
-const LEAGUE_ORDER = ['Premier League', 'La Liga', 'Serie A', 'Bundesliga', 'Ligue 1', 'International', 'Championship',
+const LEAGUE_ORDER = ['Premier League', 'La Liga', 'Serie A', 'Bundesliga', 'Ligue 1', 'International', 'Indian Super League', 'Championship',
   'Scottish Premiership', 'Eredivisie', 'Primeira Liga', 'MLS', 'Saudi Pro League', 'South America'];
 const present = new Set(CATALOG.map(j => j.league));
 export const LEAGUES = [...LEAGUE_ORDER.filter(l => present.has(l)), ...[...present].filter(l => !LEAGUE_ORDER.includes(l))];
@@ -74,5 +87,5 @@ export const CURRENCIES = {
   USD: { rate: 1, locale: 'en-US', digits: 2 },
   EUR: { rate: 1 / (raw.fxToUSD?.EUR || 1.08), locale: 'de-DE', digits: 2 },
   GBP: { rate: 1 / (raw.fxToUSD?.GBP || 1.27), locale: 'en-GB', digits: 2 },
-  INR: { rate: 84.5, locale: 'en-IN', digits: 0 },
+  INR: { rate: 1 / (raw.fxToUSD?.INR || 1 / 84.5), locale: 'en-IN', digits: 0 },
 };

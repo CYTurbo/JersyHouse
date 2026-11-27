@@ -1,6 +1,6 @@
 import {
   CATALOG, STORES, STORE_BY_ID, QUALITY, GENERIC_QUALITY, VERSION_INFO, SIZES, KIT_TYPES,
-  LEAGUES, BRANDS, TEAMS_LIST, CURRENCIES, META, LOAD_ERROR,
+  LEAGUES, BRANDS, TEAMS_LIST, CURRENCIES, META, LOAD_ERROR, THUMBS_READY,
 } from './data.js';
 import { jerseySVG, sparklineSVG } from './jersey-svg.js';
 
@@ -52,7 +52,7 @@ const state = {
   view: 'home',
   shown: PAGE,
   density: store.get('density', 'comfy'),
-  currency: store.get('currency', 'USD'),
+  currency: store.get('currency', /-IN$/i.test(navigator.language || '') ? 'INR' : 'USD'),
   theme: store.get('theme', null),
   wishlist: new Set(store.get('wishlist', []).filter(id => BY_ID[id])),
   compare: [],
@@ -599,7 +599,7 @@ function offerRow(o, isBest, size) {
     <div class="offer__sizes">${sizes || '<span class="muted">Size on store page</span>'}</div>
     <div class="offer__ship">
       <p class="offer__title" title="${esc(o.title)}">${esc(o.title)}</p>
-      <p class="muted">${o.inStock ? 'In stock' : 'Sold out'}</p>
+      <p class="muted">${o.inStock ? 'In stock' : 'Sold out'}${o.checked ? ` · price checked ${esc(o.checked)}` : ''}</p>
     </div>
     <div class="offer__price">
       ${isBest ? '<span class="tag tag--gold">Lowest</span>' : ''}
@@ -910,3 +910,10 @@ if (LOAD_ERROR) {
   $('#top3').innerHTML = `<li class="empty empty--small"><h3>Couldn’t load the catalogue</h3><p>data/catalog.json is missing or unreachable. Run <code>node scripts/fetch-catalog.mjs</code> and reload.</p></li>`;
 }
 if (deepLink && BY_ID[deepLink]) openDetail(deepLink);
+THUMBS_READY.then(ok => {
+  if (!ok) return;
+  renderHome();
+  if (state.view === 'browse') renderGrid({ keepPage: true });
+  if ($('#detail').open) renderDetail(BY_ID[$('#detail').dataset.id]);
+  renderTray();
+});

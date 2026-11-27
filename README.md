@@ -17,14 +17,49 @@ Every football jersey, from every store, in one place. Compare real prices, vers
 
 The catalogue in `data/catalog.json` is built from the **public Shopify product feeds** (`/collections/<name>/products.json`) of real football-shirt stores. No API keys, no paid services:
 
-| Store | What it sells | Currency |
-|---|---|---|
-| FIFA Official Store | National-team jerseys | USD |
-| Pro:Direct Sport | Current club & national kits, official retro | GBP |
-| COPA | Retro reissues | EUR |
-| Vintage Football Shirts | Vintage & new-with-tags resale | GBP |
-| Cult Kits | Vintage originals | GBP |
-| Football Shirt Collective | Vintage originals | GBP |
+| Store | What it sells | Currency | Source |
+|---|---|---|---|
+| FIFA Official Store | National-team jerseys | USD | Shopify feed |
+| Pro:Direct Sport | Current club & national kits, official retro | GBP | Shopify feed |
+| Lovell Sports | Current club & national kits | GBP | Shopify feed |
+| PUMA India | Official PUMA club & national kits, incl. Bengaluru FC | INR | schema.org data on listing pages |
+| SIX5SIX | Official ISL kits (Kerala Blasters, Chennaiyin, FC Goa, SC Delhi…) | INR | Shopify feed |
+| COPA | Retro reissues | EUR | Shopify feed |
+| Vintage Football Shirts | Vintage & new-with-tags resale | GBP | Shopify feed |
+| Cult Kits | Vintage originals | GBP | Shopify feed |
+| Football Shirt Collective | Vintage originals | GBP | Shopify feed |
+
+### Stores not included, and why
+
+| Store | Reason |
+|---|---|
+| adidas India, Nike India (nike.in), Ajio, Myntra, Kitbag, UK Soccer Shop, Classic Football Shirts, Subside, World Soccer Shop, soccer.com | Block automated visitors (HTTP 403 / bot protection). We don't try to get around that. |
+| Amazon India, Flipkart | Their terms prohibit scraping. Their affiliate programmes (Amazon Associates, Flipkart Affiliate) give legitimate product data for free once you're accepted. |
+| Unisport | robots.txt disallows product pages. |
+| FootballMonk and similar "from ₹599" shops | Prices far below official RRP: not genuine shirts. Listing them would mislead buyers. |
+| FanCode Shop | Closed. |
+
+For blocked stores you can still add prices by hand: see **Hand-checked listings** below. The free long-term route is joining each store's **affiliate programme**: most give a free product feed (and pay commission), which is exactly what comparison sites use.
+
+### Hand-checked listings
+
+`data/manual-listings.json` takes listings you've checked in a browser:
+
+```json
+{
+  "stores": [
+    { "id": "adidas-in", "name": "adidas India", "host": "www.adidas.co.in", "url": "https://www.adidas.co.in",
+      "currency": "INR", "country": "IN", "type": "Official brand store", "official": true }
+  ],
+  "listings": [
+    { "storeId": "adidas-in", "title": "Arsenal 25/26 Home Jersey", "price": 6999, "rrp": 6999,
+      "url": "https://www.adidas.co.in/...", "sizes": ["S", "M", "L", "XL"], "version": "Fan",
+      "image": "https://...", "checked": "2026-11-27" }
+  ]
+}
+```
+
+The fetch script merges them with the automatic listings, matches them to the same jersey from other stores, and the site shows the "price checked" date next to them.
 
 The script only requests paths each store's `robots.txt` allows (it does **not** use `?sort_by=`, which these stores disallow for bots). It sends one request at a time with a pause in between and identifies itself with its own user agent.
 
