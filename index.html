@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Jersey House — Every kit, every store</title>
-  <meta name="description" content="Compare football jerseys across stores in one place. Prices, versions, sizes, delivery and build quality side by side." />
+  <title>Jersey House</title>
+  <meta name="description" content="Compare real football jerseys across stores in one place. Prices, versions, sizes and stock side by side." />
   <meta name="theme-color" content="#0c0b0a" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0b0a'/%3E%3Cpath d='M22 14c3 4 17 4 20 0l12 4 8 12-8 6-4-3v21H18V33l-4 3-8-6 8-12z' fill='%23d9c08a'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -12,13 +12,13 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
-<body>
-  <a class="skip" href="#results">Skip to results</a>
+<body data-view="home">
+  <a class="skip" href="#main">Skip to content</a>
 
   <!-- ============ Top bar ============ -->
   <header class="topbar" id="topbar">
     <div class="topbar__inner">
-      <a class="brand" href="#" aria-label="Jersey House home">
+      <a class="brand" href="#" data-home aria-label="Jersey House home">
         <span class="brand__mark" aria-hidden="true">
           <svg viewBox="0 0 64 64"><path d="M22 14c3 4 17 4 20 0l12 4 8 12-8 6-4-3v21H18V33l-4 3-8-6 8-12z"/></svg>
         </span>
@@ -27,11 +27,12 @@
 
       <label class="search" for="search">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="search" type="search" placeholder="Search club, country, season or kit…" autocomplete="off" spellcheck="false" />
+        <input id="search" type="search" placeholder="Search club, country, season or player…" autocomplete="off" spellcheck="false" />
         <kbd aria-hidden="true">/</kbd>
       </label>
 
       <div class="topbar__actions">
+        <a class="btn btn--ghost topbar__browse" href="#browse" data-browse>Browse all</a>
         <label class="select-pill" title="Currency">
           <span class="sr-only">Currency</span>
           <select id="currency">
@@ -50,102 +51,122 @@
     </div>
   </header>
 
-  <main>
-    <!-- ============ Hero ============ -->
-    <section class="hero">
-      <div class="hero__copy">
-        <p class="eyebrow"><span class="dot"></span> Live across <b id="heroStores">7</b> stores</p>
-        <h1>Every kit.<br /><em>Every store.</em><br />One house.</h1>
-        <p class="lede">Stop tab-hopping between shops. See who has your jersey in your size, what it really costs delivered, and whether you’re getting the player or fan version — all in one place.</p>
+  <main id="main">
+    <!-- ================= HOME ================= -->
+    <div class="view view--home">
+      <section class="hero">
+        <div class="hero__copy">
+          <p class="eyebrow"><span class="dot"></span> Live prices from <b id="heroStores">—</b> stores</p>
+          <h1>Every kit.<br /><em>Every store.</em><br />One house.</h1>
+          <p class="lede">Stop tab-hopping between shops. See who has your jersey in your size, what it costs at each store, and whether it’s the player, fan, retro or vintage version.</p>
+          <div class="hero__cta">
+            <a class="btn btn--primary btn--lg" href="#browse" data-browse>Browse <span id="heroCount">all</span> jerseys</a>
+            <span class="hero__updated" id="heroUpdated"></span>
+          </div>
+        </div>
         <dl class="hero__stats">
           <div><dt>Jerseys tracked</dt><dd id="statJerseys">—</dd></div>
           <div><dt>Store listings</dt><dd id="statOffers">—</dd></div>
-          <div><dt>Avg. saving, same version</dt><dd id="statSaving">—</dd></div>
+          <div><dt>Sold by 2+ stores</dt><dd id="statMulti">—</dd></div>
         </dl>
-      </div>
-      <div class="hero__stage" id="heroStage" aria-hidden="true"></div>
-    </section>
+      </section>
 
-    <!-- ============ Quick league rail ============ -->
-    <nav class="rail" aria-label="Browse by league">
-      <div class="rail__track" id="leagueRail"></div>
-    </nav>
-
-    <!-- ============ Catalogue ============ -->
-    <section class="catalog" id="catalog">
-      <aside class="filters" id="filters" aria-label="Filters">
-        <div class="filters__head">
-          <h2>Refine</h2>
-          <button class="link-btn" id="clearAll">Clear all</button>
-          <button class="icon-btn filters__close" id="closeFilters" aria-label="Close filters">
-            <svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
-          </button>
-        </div>
-        <div class="filters__body" id="filterBody"></div>
-        <div class="filters__foot">
-          <button class="btn btn--primary btn--block" id="applyFilters">Show <span id="applyCount">0</span> jerseys</button>
-        </div>
-      </aside>
-
-      <div class="results" id="results" tabindex="-1">
-        <div class="toolbar">
-          <div class="toolbar__left">
-            <button class="btn btn--ghost filters-toggle" id="openFilters">
-              <svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
-              Filters <span class="count-dot" id="filterCount" hidden></span>
-            </button>
-            <p class="result-count" aria-live="polite"><b id="resultCount">0</b> jerseys <span id="resultSub"></span></p>
+      <section class="top3" aria-labelledby="top3Title">
+        <header class="top3__head">
+          <div>
+            <p class="eyebrow">Right now</p>
+            <h2 id="top3Title">Top 3 best sellers</h2>
           </div>
-          <div class="toolbar__right">
-            <label class="select-pill select-pill--wide">
-              <span class="select-pill__label">Sort</span>
-              <select id="sort">
-                <option value="relevance">Most popular</option>
-                <option value="price-asc">Lowest price</option>
-                <option value="price-desc">Highest price</option>
-                <option value="saving">Biggest saving</option>
-                <option value="stores">Most stores</option>
-                <option value="newest">Newest release</option>
-              </select>
-            </label>
-            <div class="seg" role="group" aria-label="Grid density">
-              <button class="seg__btn is-on" data-density="comfy" aria-label="Large cards"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
-              <button class="seg__btn" data-density="compact" aria-label="Compact list"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+          <p class="top3__note" id="top3Note"></p>
+        </header>
+        <ol class="top3__list" id="top3"></ol>
+      </section>
+
+      <nav class="rail rail--home" aria-label="Browse by league">
+        <p class="rail__label">Or jump into a league</p>
+        <div class="rail__track" id="homeRail"></div>
+      </nav>
+
+      <section class="explainer">
+        <div class="explainer__item">
+          <h3>Real stores, real prices</h3>
+          <p>Every listing links to the store’s own product page. Prices show in your currency and in the store’s original one.</p>
+        </div>
+        <div class="explainer__item">
+          <h3>Player, fan, retro or vintage</h3>
+          <p>Each listing is labelled with its version and condition, so a £30 reissue never gets mixed up with a £200 original.</p>
+        </div>
+        <div class="explainer__item">
+          <h3>Your size, in stock</h3>
+          <p>Pick a size once. We hide every listing that can’t ship it.</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- ================= BROWSE ================= -->
+    <div class="view view--browse">
+      <nav class="rail" aria-label="Browse by league">
+        <div class="rail__track" id="leagueRail"></div>
+      </nav>
+
+      <section class="catalog" id="catalog">
+        <aside class="filters" id="filters" aria-label="Filters">
+          <div class="filters__head">
+            <h2>Refine</h2>
+            <button class="link-btn" id="clearAll">Clear all</button>
+            <button class="icon-btn filters__close" id="closeFilters" aria-label="Close filters">
+              <svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <div class="filters__body" id="filterBody"></div>
+          <div class="filters__foot">
+            <button class="btn btn--primary btn--block" id="applyFilters">Show <span id="applyCount">0</span> jerseys</button>
+          </div>
+        </aside>
+
+        <div class="results" id="results" tabindex="-1">
+          <div class="toolbar">
+            <div class="toolbar__left">
+              <button class="btn btn--ghost filters-toggle" id="openFilters">
+                <svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+                Filters <span class="count-dot" id="filterCount" hidden></span>
+              </button>
+              <p class="result-count" aria-live="polite"><b id="resultCount">0</b> jerseys <span id="resultSub"></span></p>
+            </div>
+            <div class="toolbar__right">
+              <label class="select-pill select-pill--wide">
+                <span class="select-pill__label">Sort</span>
+                <select id="sort">
+                  <option value="stores">Most stores</option>
+                  <option value="relevance">Best sellers first</option>
+                  <option value="price-asc">Lowest price</option>
+                  <option value="price-desc">Highest price</option>
+                  <option value="saving">Biggest saving</option>
+                  <option value="newest">Newest season</option>
+                </select>
+              </label>
+              <div class="seg" role="group" aria-label="Grid density">
+                <button class="seg__btn is-on" data-density="comfy" aria-label="Large cards"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
+                <button class="seg__btn" data-density="compact" aria-label="Compact list"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+              </div>
             </div>
           </div>
+          <div class="chips" id="activeChips"></div>
+          <div class="grid" id="grid"></div>
+          <div class="more" id="more" hidden><button class="btn btn--ghost" id="moreBtn">Show more</button></div>
+          <div class="empty" id="empty" hidden>
+            <div class="empty__art" aria-hidden="true">∅</div>
+            <h3>No jerseys match that combination</h3>
+            <p>Try removing a filter or widening the price range.</p>
+            <button class="btn btn--primary" id="emptyReset">Reset filters</button>
+          </div>
         </div>
-        <div class="chips" id="activeChips"></div>
-        <div class="grid" id="grid"></div>
-        <div class="empty" id="empty" hidden>
-          <div class="empty__art" aria-hidden="true">∅</div>
-          <h3>No jerseys match that combination</h3>
-          <p>Try removing a filter or widening the price range.</p>
-          <button class="btn btn--primary" id="emptyReset">Reset filters</button>
-        </div>
-      </div>
-    </section>
-
-    <section class="explainer">
-      <div class="explainer__item">
-        <span class="explainer__num">01</span>
-        <h3>Real delivered price</h3>
-        <p>We add each store’s shipping and free-delivery threshold so the cheapest tag is actually the cheapest.</p>
-      </div>
-      <div class="explainer__item">
-        <span class="explainer__num">02</span>
-        <h3>Player vs. Fan, decoded</h3>
-        <p>Fabric tech, fit, crest application and weight for every version so you know what you’re paying for.</p>
-      </div>
-      <div class="explainer__item">
-        <span class="explainer__num">03</span>
-        <h3>Your size, in stock</h3>
-        <p>Pick a size once — we hide every store that can’t ship it and flag the ones running low.</p>
-      </div>
-    </section>
+      </section>
+    </div>
   </main>
 
   <footer class="foot">
-    <p><span class="brand__name">Jersey<em>House</em></span> · Prices shown are sample data for demonstration. Store names are fictional.</p>
+    <p><span class="brand__name">Jersey<em>House</em></span> · Listings from <span id="footStores"></span>. Prices converted at approximate rates; the store’s own price is shown on each listing. <span id="footUpdated"></span></p>
   </footer>
 
   <!-- ============ Compare tray ============ -->
@@ -157,7 +178,6 @@
     </div>
   </div>
 
-  <!-- ============ Detail / compare / wishlist dialogs ============ -->
   <dialog class="sheet" id="detail" aria-labelledby="detailTitle"></dialog>
   <dialog class="sheet sheet--wide" id="compare" aria-label="Compare jerseys"></dialog>
   <dialog class="sheet sheet--side" id="wishlist" aria-label="Saved jerseys"></dialog>

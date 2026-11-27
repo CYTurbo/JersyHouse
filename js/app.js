@@ -1,6 +1,6 @@
 import {
-  CATALOG, STORES, STORE_BY_ID, QUALITY, VERSION_INFO, SIZES, KIT_TYPES,
-  LEAGUES, BRANDS, TEAMS_LIST, CURRENCIES,
+  CATALOG, STORES, STORE_BY_ID, QUALITY, GENERIC_QUALITY, VERSION_INFO, SIZES, KIT_TYPES,
+  LEAGUES, BRANDS, TEAMS_LIST, CURRENCIES, META, LOAD_ERROR,
 } from './data.js';
 import { jerseySVG, sparklineSVG } from './jersey-svg.js';
 
@@ -9,37 +9,59 @@ import { jerseySVG, sparklineSVG } from './jersey-svg.js';
    ========================================================================== */
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const BY_ID = Object.fromEntries(CATALOG.map(j => [j.id, j]));
-const PRICE_CEIL = Math.ceil(Math.max(...CATALOG.flatMap(j => j.offers.map(o => o.price))) / 10) * 10;
+const PRICE_CEIL = Math.max(50, Math.ceil(Math.max(0, ...CATALOG.flatMap(j => j.offers.map(o => o.price))) / 25) * 25);
+const PAGE = 48;
+const VERSION_ORDER = ['Player', 'Fan', 'Retro', 'Vintage'];
 
 const store = {
   get(k, fallback) { try { const v = localStorage.getItem('jh:' + k); return v == null ? fallback : JSON.parse(v); } catch { return fallback; } },
   set(k, v) { try { localStorage.setItem('jh:' + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
 };
 
+// Kit art adapter: real jerseys carry team colours [primary, secondary]
+const artOf = j => ({ ...j, crest: j.team.split(/\s+/).map(w => w[0]).join('').slice(0, 4).toUpperCase(), retro: j.era === 'classic',
+  colors: { p: j.colors[0], s: j.colors[1], t: j.colors[1], pattern: 'solid' } });
+
+function media(j, cls = '') {
+  const svg = jerseySVG(artOf(j)).replace('<svg ', '<svg data-fallback ');
+  if (!j.image) return svg;
+  return `<img class="photo ${cls}" src="${esc(j.image)}" alt="${esc(j.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />${svg.replace('data-fallback', 'data-fallback hidden')}`;
+}
+// Swap to drawn kit art when a store photo fails to load
+document.addEventListener('error', e => {
+  const img = e.target;
+  if (img.tagName === 'IMG' && img.classList.contains('photo')) {
+    img.nextElementSibling?.removeAttribute('hidden');
+    img.remove();
+  }
+}, true);
+
 /* ==========================================================================
    State
    ========================================================================== */
 const DEFAULT_FILTERS = () => ({
-  q: '', league: [], team: [], kit: [], version: [], brand: [], store: [], size: [],
-  min: 0, max: PRICE_CEIL, inStock: true, onSale: false, newOnly: false, personalise: false,
+  q: '', league: [], team: [], kit: [], version: [], brand: [], store: [], size: [], era: [], fit: [],
+  min: 0, max: PRICE_CEIL, inStock: true, onSale: false, newOnly: false, printed: false,
 });
 
 const state = {
   f: DEFAULT_FILTERS(),
-  sort: 'relevance',
+  sort: 'stores',
+  view: 'home',
+  shown: PAGE,
   density: store.get('density', 'comfy'),
   currency: store.get('currency', 'USD'),
   theme: store.get('theme', null),
-  wishlist: new Set(store.get('wishlist', [])),
+  wishlist: new Set(store.get('wishlist', []).filter(id => BY_ID[id])),
   compare: [],
   teamQuery: '',
   teamsExpanded: false,
 };
 
 /* ---------- URL <-> state ---------- */
-const ARRAY_KEYS = ['league', 'team', 'kit', 'version', 'brand', 'store', 'size'];
+const ARRAY_KEYS = ['league', 'team', 'kit', 'version', 'brand', 'store', 'size', 'era', 'fit'];
 function readURL() {
   const p = new URLSearchParams(location.search);
   const f = DEFAULT_FILTERS();
@@ -50,50 +72,50 @@ function readURL() {
   if (p.has('stock')) f.inStock = p.get('stock') !== '0';
   f.onSale = p.get('sale') === '1';
   f.newOnly = p.get('new') === '1';
-  f.personalise = p.get('print') === '1';
+  f.printed = p.get('printed') === '1';
   state.f = f;
   if (p.has('sort')) state.sort = p.get('sort');
+  state.view = location.hash === '#browse' || [...p.keys()].some(k => k !== 'jersey') ? 'browse' : 'home';
   return p.get('jersey');
 }
 function writeURL(openId) {
-  const f = state.f, p = new URLSearchParams();
-  if (f.q) p.set('q', f.q);
-  for (const k of ARRAY_KEYS) if (f[k].length) p.set(k, f[k].join(','));
-  if (f.min > 0) p.set('min', f.min);
-  if (f.max < PRICE_CEIL) p.set('max', f.max);
-  if (!f.inStock) p.set('stock', '0');
-  if (f.onSale) p.set('sale', '1');
-  if (f.newOnly) p.set('new', '1');
-  if (f.personalise) p.set('print', '1');
-  if (state.sort !== 'relevance') p.set('sort', state.sort);
+  const p = new URLSearchParams();
+  if (state.view === 'browse') {
+    const f = state.f;
+    if (f.q) p.set('q', f.q);
+    for (const k of ARRAY_KEYS) if (f[k].length) p.set(k, f[k].join(','));
+    if (f.min > 0) p.set('min', Math.round(f.min));
+    if (f.max < PRICE_CEIL) p.set('max', Math.round(f.max));
+    if (!f.inStock) p.set('stock', '0');
+    if (f.onSale) p.set('sale', '1');
+    if (f.newOnly) p.set('new', '1');
+    if (f.printed) p.set('printed', '1');
+    if (state.sort !== 'stores') p.set('sort', state.sort);
+  }
   if (openId) p.set('jersey', openId);
   const qs = p.toString();
-  try { history.replaceState(null, '', qs ? `?${qs}` : location.pathname); } catch { /* sandboxed */ }
+  const hash = state.view === 'browse' ? '#browse' : '';
+  try { history.replaceState(null, '', (qs ? `?${qs}` : location.pathname) + hash); } catch { /* sandboxed */ }
 }
 
 /* ==========================================================================
    Money & dates
    ========================================================================== */
 const fmtCache = {};
-function money(usd, { compact = false } = {}) {
-  const c = CURRENCIES[state.currency];
-  const key = state.currency + compact;
+function fmt(amount, currency, { compact = false } = {}) {
+  const c = CURRENCIES[currency] || { locale: 'en-US', digits: 2 };
+  const key = currency + compact;
   fmtCache[key] ??= new Intl.NumberFormat(c.locale, {
-    style: 'currency', currency: state.currency,
-    minimumFractionDigits: compact ? 0 : c.digits, maximumFractionDigits: compact ? 0 : c.digits,
+    style: 'currency', currency, minimumFractionDigits: compact ? 0 : c.digits, maximumFractionDigits: compact ? 0 : c.digits,
   });
-  return fmtCache[key].format(usd * c.rate);
+  return fmtCache[key].format(amount);
 }
+const money = (usd, opts) => fmt(usd * CURRENCIES[state.currency].rate, state.currency, opts);
 const toLocal = usd => usd * CURRENCIES[state.currency].rate;
 const toUSD = local => local / CURRENCIES[state.currency].rate;
-
-const dayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-function arrival([a, b]) {
-  const now = new Date();
-  const d1 = new Date(now); d1.setDate(now.getDate() + a);
-  const d2 = new Date(now); d2.setDate(now.getDate() + b);
-  return `${dayFmt.format(d1)} – ${dayFmt.format(d2)}`;
-}
+const local = o => (o.currency === state.currency ? '' : `${fmt(o.priceLocal, o.currency)} at store`);
+const dateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const updatedText = () => (META.generatedAt ? `Prices updated ${dateFmt.format(new Date(META.generatedAt))}.` : '');
 
 /* ==========================================================================
    Filtering
@@ -101,61 +123,73 @@ function arrival([a, b]) {
 function offerMatches(o, f, ignore) {
   if (ignore !== 'version' && f.version.length && !f.version.includes(o.version)) return false;
   if (ignore !== 'store' && f.store.length && !f.store.includes(o.storeId)) return false;
-  if (ignore !== 'size' && f.size.length && !f.size.some(s => o.sizes[s] > 0)) return false;
-  if (ignore !== 'price' && (o.price < f.min || o.price > f.max)) return false;
+  if (ignore !== 'size' && f.size.length && !f.size.some(s => o.sizes[s] && o.inStock)) return false;
+  if (ignore !== 'price' && (o.price < f.min || (f.max < PRICE_CEIL && o.price > f.max))) return false;
   if (f.inStock && !o.inStock) return false;
   if (f.onSale && !o.onSale) return false;
-  if (f.newOnly && o.condition !== 'New') return false;
-  if (f.personalise && !o.personalisation) return false;
+  if (f.newOnly && o.condition === 'Pre-owned') return false;
+  if (f.printed && !o.printing) return false;
   return true;
 }
 
+const HAY = new Map(CATALOG.map(j => [j.id,
+  `${j.team} ${j.league} ${j.brand} ${j.kit} ${j.season} ${j.fit === 'Women' ? 'women womens' : ''} ${j.era === 'classic' ? 'retro classic vintage' : 'current'} ${j.national ? 'national' : 'club'} ${j.offers.map(o => `${o.printing || ''} ${o.title}`).join(' ')}`
+    .toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')]));
 function textMatch(j, q) {
   if (!q) return true;
-  const hay = `${j.team} ${j.crest} ${j.league} ${j.brand} ${j.kit} ${j.season} ${j.retro ? 'retro classic vintage' : ''} ${j.national ? 'national world cup' : 'club'}`.toLowerCase();
-  return q.toLowerCase().split(/\s+/).filter(Boolean).every(t => hay.includes(t));
+  const hay = HAY.get(j.id);
+  return q.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/\s+/).filter(Boolean).every(t => hay.includes(t));
 }
 
-/** Returns the offers of `j` that pass the filters (empty array = excluded). */
 function matchJersey(j, f, ignore) {
   if (!textMatch(j, f.q)) return [];
   if (ignore !== 'league' && f.league.length && !f.league.includes(j.league)) return [];
   if (ignore !== 'team' && f.team.length && !f.team.includes(j.team)) return [];
   if (ignore !== 'kit' && f.kit.length && !f.kit.includes(j.kit)) return [];
   if (ignore !== 'brand' && f.brand.length && !f.brand.includes(j.brand)) return [];
+  if (ignore !== 'era' && f.era.length && !f.era.includes(j.era)) return [];
+  if (ignore !== 'fit' && f.fit.length && !f.fit.includes(j.fit)) return [];
   return j.offers.filter(o => offerMatches(o, f, ignore));
+}
+
+/** Saving of the cheapest listing vs. the dearest listing (or RRP) of the same version & condition. */
+function likeForLikeSaving(offers) {
+  const cheapest = offers.reduce((a, b) => (b.price < a.price ? b : a));
+  const peers = offers.filter(o => o.version === cheapest.version && o.condition === cheapest.condition);
+  const top = Math.max(cheapest.rrp, ...peers.map(o => o.price));
+  return top > 0 ? 1 - cheapest.price / top : 0;
+}
+
+function summarise(j, offers) {
+  const live = offers.filter(o => o.inStock);
+  const pool = live.length ? live : offers;
+  const best = pool.reduce((a, b) => (b.price < a.price ? b : a));
+  return {
+    j, offers, best,
+    minPrice: best.price, maxPrice: Math.max(...pool.map(o => o.price)),
+    saving: likeForLikeSaving(pool),
+    stores: new Set(offers.map(o => o.storeId)).size,
+  };
 }
 
 function computeResults() {
   const out = [];
   for (const j of CATALOG) {
     const offers = matchJersey(j, state.f);
-    if (!offers.length) continue;
-    const best = offers.reduce((a, b) => (b.total < a.total ? b : a));
-    const minPrice = Math.min(...offers.map(o => o.price));
-    const maxPrice = Math.max(...offers.map(o => o.price));
-    out.push({ j, offers, best, minPrice, maxPrice, saving: likeForLikeSaving(offers), stores: new Set(offers.map(o => o.storeId)).size });
+    if (offers.length) out.push(summarise(j, offers));
   }
+  const bs = r => r.j.bestSeller?.score ?? 0;
   const sorters = {
-    'relevance': (a, b) => b.j.popularity - a.j.popularity,
+    'relevance': (a, b) => bs(b) - bs(a) || b.stores - a.stores || (b.j.era === 'current') - (a.j.era === 'current') || a.minPrice - b.minPrice,
+    'stores': (a, b) => b.stores - a.stores || a.minPrice - b.minPrice,
     'price-asc': (a, b) => a.minPrice - b.minPrice,
     'price-desc': (a, b) => b.minPrice - a.minPrice,
     'saving': (a, b) => b.saving - a.saving,
-    'stores': (a, b) => b.stores - a.stores || a.minPrice - b.minPrice,
-    'newest': (a, b) => b.j.released.localeCompare(a.j.released),
+    'newest': (a, b) => b.j.seasonStart - a.j.seasonStart || b.stores - a.stores,
   };
   return out.sort(sorters[state.sort] || sorters.relevance);
 }
 
-/** Saving of the cheapest listing vs. the dearest listing of the same version & condition. */
-function likeForLikeSaving(offers) {
-  const cheapest = offers.reduce((a, b) => (b.price < a.price ? b : a));
-  const peers = offers.filter(o => o.version === cheapest.version && o.condition === cheapest.condition);
-  const top = Math.max(cheapest.rrp, ...peers.map(o => o.price));
-  return 1 - cheapest.price / top;
-}
-
-/** Facet counts: how many jerseys each option would give with the other filters applied. */
 function facetCount(key, value) {
   const f = { ...state.f, [key]: [value] };
   let n = 0;
@@ -166,20 +200,22 @@ function facetCount(key, value) {
 /* ==========================================================================
    Rendering — filters
    ========================================================================== */
-const VERSION_ORDER = ['Player', 'Fan', 'Retro'];
 const FILTER_GROUPS = [
+  { key: 'era', title: 'Era', inline: true, options: () => [{ v: 'current', label: 'Current' }, { v: 'classic', label: 'Classic' }] },
   { key: 'league', title: 'League', options: () => LEAGUES.map(v => ({ v, label: v })) },
   { key: 'team', title: 'Club / Nation', options: () => TEAMS_LIST.map(v => ({ v, label: v })), searchable: true },
-  { key: 'kit', title: 'Kit', options: () => KIT_TYPES.map(v => ({ v, label: v })), inline: true },
+  { key: 'kit', title: 'Kit', inline: true, options: () => KIT_TYPES.map(v => ({ v, label: v })) },
   { key: 'version', title: 'Version & quality', options: () => VERSION_ORDER.map(v => ({ v, label: VERSION_INFO[v].label, hint: VERSION_INFO[v].blurb })) },
-  { key: 'brand', title: 'Brand', options: () => BRANDS.map(v => ({ v, label: v === 'Retro' ? 'Retro / vintage' : v })), inline: true },
-  { key: 'store', title: 'Store', options: () => STORES.map(s => ({ v: s.id, label: s.name, hint: `★ ${s.rating} · ${s.type}` })) },
+  { key: 'fit', title: 'Fit', inline: true, options: () => [{ v: 'Men', label: 'Men’s / unisex' }, { v: 'Women', label: 'Women’s' }] },
+  { key: 'brand', title: 'Brand', inline: true, options: () => BRANDS.slice(0, 16).map(v => ({ v, label: v })) },
+  { key: 'store', title: 'Store', options: () => STORES.map(s => ({ v: s.id, label: s.name, hint: `${s.type} · ${s.country}` })) },
 ];
+const OPEN_DEFAULT = { era: true, league: true, version: true, size: true, price: true, kit: true };
 
 function renderFilters() {
   const body = $('#filterBody');
   const f = state.f;
-  const openState = store.get('openGroups', { league: true, version: true, size: true, price: true, kit: true });
+  const openState = store.get('openGroups2', OPEN_DEFAULT);
 
   const group = (key, title, inner, count = 0) => `
     <details class="fgroup" data-group="${key}" ${openState[key] ? 'open' : ''}>
@@ -187,23 +223,19 @@ function renderFilters() {
       <div class="fgroup__body">${inner}</div>
     </details>`;
 
-  let html = '';
-
-  // Quick toggles
-  html += `<div class="toggles">
+  let html = `<div class="toggles">
     ${toggle('inStock', 'In stock only', f.inStock)}
     ${toggle('onSale', 'On sale', f.onSale)}
-    ${toggle('newOnly', 'New only (hide pre-owned)', f.newOnly)}
-    ${toggle('personalise', 'Name & number printing', f.personalise)}
+    ${toggle('newOnly', 'Hide pre-owned', f.newOnly)}
+    ${toggle('printed', 'With player name & number', f.printed)}
   </div>`;
 
-  // Size
   html += group('size', 'Your size', `<div class="sizes">${SIZES.map(s => {
     const n = facetCount('size', s);
-    return `<button class="size ${f.size.includes(s) ? 'is-on' : ''}" data-size="${s}" ${n ? '' : 'disabled'} aria-pressed="${f.size.includes(s)}">${s}</button>`;
-  }).join('')}</div><p class="fhint">Stores without your size in stock are hidden.</p>`, f.size.length);
+    const on = f.size.includes(s);
+    return `<button class="size ${on ? 'is-on' : ''}" data-size="${s}" ${n || on ? '' : 'disabled'} aria-pressed="${on}">${s}</button>`;
+  }).join('')}</div><p class="fhint">Listings without your size in stock are hidden.</p>`, f.size.length);
 
-  // Price
   const lo = Math.round(toLocal(f.min)), hi = Math.round(toLocal(f.max)), ceil = Math.round(toLocal(PRICE_CEIL));
   html += group('price', 'Price', `
     <div class="range" style="--lo:${(f.min / PRICE_CEIL) * 100}%;--hi:${(f.max / PRICE_CEIL) * 100}%">
@@ -216,17 +248,17 @@ function renderFilters() {
 
   for (const g of FILTER_GROUPS) {
     let opts = g.options();
-    let extra = '';
+    let head = '', tail = '';
     if (g.searchable) {
       const tq = state.teamQuery.toLowerCase();
       if (tq) opts = opts.filter(o => o.label.toLowerCase().includes(tq));
-      const selectedFirst = [...opts.filter(o => f[g.key].includes(o.v)), ...opts.filter(o => !f[g.key].includes(o.v))];
-      const limit = state.teamsExpanded || tq ? Infinity : 8;
-      extra = `<input class="fsearch" id="teamSearch" type="search" placeholder="Find a team…" value="${esc(state.teamQuery)}" />`;
-      const shown = selectedFirst.slice(0, limit);
-      const more = selectedFirst.length > limit ? `<button class="link-btn" id="teamsMore">Show all ${selectedFirst.length}</button>` : '';
-      opts = shown;
-      extra += '%%LIST%%' + more;
+      const sel = opts.filter(o => f[g.key].includes(o.v));
+      const rest = opts.filter(o => !f[g.key].includes(o.v));
+      const limit = state.teamsExpanded || tq ? 60 : 8;
+      head = `<input class="fsearch" id="teamSearch" type="search" placeholder="Find a team…" value="${esc(state.teamQuery)}" />`;
+      const all = [...sel, ...rest];
+      if (all.length > limit) tail = state.teamsExpanded || tq ? `<p class="fhint">Type to narrow ${all.length} teams.</p>` : `<button class="link-btn" id="teamsMore">Show more teams</button>`;
+      opts = all.slice(0, limit);
     }
     const list = `<ul class="${g.inline ? 'opts opts--inline' : 'opts'}">${opts.map(o => {
       const n = facetCount(g.key, o.v);
@@ -238,10 +270,9 @@ function renderFilters() {
         <span class="opt__n">${n}</span>
       </label></li>`;
     }).join('') || '<li class="fhint">No matches</li>'}</ul>`;
-    html += group(g.key, g.title, extra ? extra.replace('%%LIST%%', list) : list, f[g.key].length);
+    html += group(g.key, g.title, head + list + tail, f[g.key].length);
   }
 
-  // preserve focus for the team search box
   const hadFocus = document.activeElement?.id;
   const caret = document.activeElement?.selectionStart;
   body.innerHTML = html;
@@ -253,101 +284,177 @@ function toggle(key, label, on) {
 }
 
 /* ==========================================================================
-   Rendering — grid
+   Rendering — cards
    ========================================================================== */
 function sizeStrip(offers) {
-  return SIZES.map(s => {
-    const qty = offers.reduce((n, o) => n + (o.sizes[s] || 0), 0);
-    const cls = qty === 0 ? 'is-out' : qty <= 3 ? 'is-low' : '';
-    return `<span class="sz ${cls}" title="${s}: ${qty === 0 ? 'out of stock' : qty <= 3 ? 'low stock' : 'in stock'}">${s}</span>`;
+  return SIZES.slice(0, 7).map(s => {
+    const any = offers.some(o => o.inStock && o.sizes[s]);
+    return `<span class="sz ${any ? '' : 'is-out'}" title="${s}: ${any ? 'in stock' : 'not available'}">${s}</span>`;
   }).join('');
 }
+const versionsOf = offers => [...new Set(offers.map(o => o.version))].sort((a, b) => VERSION_ORDER.indexOf(a) - VERSION_ORDER.indexOf(b));
+const bestRankLabel = j => j.bestSeller ? j.bestSeller.lists.map(l => `#${l.rank} at ${STORE_BY_ID[l.storeId]?.name}`).join(' · ') : '';
 
 function cardHTML(r, i) {
   const { j, offers, best, minPrice, maxPrice, saving, stores } = r;
-  const versions = [...new Set(offers.map(o => o.version))].sort((a, b) => VERSION_ORDER.indexOf(a) - VERSION_ORDER.indexOf(b));
   const storeIds = [...new Set(offers.map(o => o.storeId))];
   const saved = state.wishlist.has(j.id);
   const comparing = state.compare.includes(j.id);
-  const lowest12 = minPrice <= Math.min(...j.history) + 0.01;
   const badges = [];
+  if (j.bestSeller) badges.push(`<span class="tag tag--gold">Best seller</span>`);
   if (saving >= 0.15) badges.push(`<span class="tag tag--deal">−${Math.round(saving * 100)}%</span>`);
-  if (lowest12) badges.push(`<span class="tag tag--gold">12-wk low</span>`);
+  if (j.fit === 'Women') badges.push(`<span class="tag">Women’s</span>`);
 
-  return `<article class="card" style="--c1:${j.colors.p};--c2:${j.colors.s};--i:${i}" data-id="${j.id}">
-    <button class="card__media" data-open="${j.id}" aria-label="View ${esc(j.title)} — compare ${stores} stores">
-      <span class="card__glow" aria-hidden="true"></span>
-      ${jerseySVG(j)}
+  return `<article class="card" style="--c1:${j.colors[0]};--c2:${j.colors[1]};--i:${i % PAGE}" data-id="${j.id}">
+    <button class="card__media ${j.image ? 'has-photo' : ''}" data-open="${j.id}" aria-label="View ${esc(j.title)}: compare ${stores} store${stores > 1 ? 's' : ''}">
+      ${media(j)}
       <span class="card__badges">${badges.join('')}</span>
-      <span class="card__versions">${versions.map(v => `<span class="vchip vchip--${v.toLowerCase()}">${VERSION_INFO[v].short}</span>`).join('')}</span>
+      <span class="card__versions">${versionsOf(offers).map(v => `<span class="vchip vchip--${v.toLowerCase()}">${VERSION_INFO[v].short}</span>`).join('')}</span>
     </button>
     <button class="heart ${saved ? 'is-on' : ''}" data-save="${j.id}" aria-pressed="${saved}" aria-label="${saved ? 'Remove from' : 'Save to'} wishlist">
       <svg class="i" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9.2-9A5 5 0 0 1 12 6a5 5 0 0 1 9.2 5c-2.2 4.6-9.2 9-9.2 9z"/></svg>
     </button>
     <div class="card__body">
-      <p class="card__meta">${esc(j.league)} <span>·</span> ${esc(j.brand === 'Retro' ? 'Vintage' : j.brand)}</p>
+      <p class="card__meta">${esc(j.league)} <span>·</span> ${esc(j.brand)}</p>
       <h3 class="card__title"><button data-open="${j.id}">${esc(j.team)}</button></h3>
-      <p class="card__kit">${esc(j.kit)} <span>${esc(j.season)}</span></p>
+      <p class="card__kit">${esc(j.kit)} <span>${esc(j.season)}${j.fit === 'Women' ? ' · Women’s' : ''}</span></p>
       <div class="card__price">
-        <span class="from">from</span>
+        <span class="from">${offers.length > 1 ? 'from' : ''}</span>
         <b>${money(minPrice)}</b>
         ${maxPrice > minPrice + 0.5 ? `<span class="upto">– ${money(maxPrice, { compact: true })}</span>` : ''}
       </div>
-      <p class="card__best">Best at <b>${esc(STORE_BY_ID[best.storeId].short)}</b> · ${best.shipping ? `+${money(best.shipping)} ship` : 'free delivery'}</p>
+      <p class="card__best">${best.inStock ? 'Cheapest at' : 'Sold out at'} <b>${esc(STORE_BY_ID[best.storeId]?.name)}</b>${best.condition !== 'New' ? ` · ${esc(best.condition)}` : ''}</p>
       <div class="card__foot">
-        <span class="stores" title="${storeIds.map(id => STORE_BY_ID[id].name).join(', ')}">
-          ${storeIds.slice(0, 4).map(id => `<i style="--t:${STORE_BY_ID[id].tone}">${STORE_BY_ID[id].name[0]}</i>`).join('')}
+        <span class="stores" title="${esc(storeIds.map(id => STORE_BY_ID[id]?.name).join(', '))}">
+          ${storeIds.slice(0, 4).map(id => `<i style="--t:${STORE_BY_ID[id]?.tone}">${esc(STORE_BY_ID[id]?.name[0])}</i>`).join('')}
           <em>${stores} store${stores > 1 ? 's' : ''}</em>
         </span>
         <label class="cmp ${comparing ? 'is-on' : ''}">
           <input type="checkbox" data-compare="${j.id}" ${comparing ? 'checked' : ''} /> Compare
         </label>
       </div>
-      <div class="card__sizes" aria-label="Size availability">${sizeStrip(offers)}</div>
+      <div class="card__sizes" aria-label="Sizes in stock">${sizeStrip(offers)}</div>
     </div>
   </article>`;
 }
 
 let lastResults = [];
-function renderGrid() {
+function renderGrid({ keepPage = false } = {}) {
+  if (!keepPage) state.shown = PAGE;
   const results = computeResults();
   lastResults = results;
   const grid = $('#grid');
   grid.className = `grid grid--${state.density}`;
-  grid.innerHTML = results.map(cardHTML).join('');
+  grid.innerHTML = results.slice(0, state.shown).map(cardHTML).join('');
+  $('#more').hidden = results.length <= state.shown;
+  $('#moreBtn').textContent = `Show more (${(results.length - state.shown).toLocaleString()} left)`;
   $('#empty').hidden = results.length > 0;
-  $('#resultCount').textContent = results.length;
-  $('#applyCount').textContent = results.length;
-  const offers = results.reduce((n, r) => n + r.offers.length, 0);
-  $('#resultSub').textContent = results.length ? `· ${offers} listings across ${new Set(results.flatMap(r => r.offers.map(o => o.storeId))).size} stores` : '';
+  $('#resultCount').textContent = results.length.toLocaleString();
+  $('#applyCount').textContent = results.length.toLocaleString();
+  const listings = results.reduce((n, r) => n + r.offers.length, 0);
+  $('#resultSub').textContent = results.length ? `· ${listings.toLocaleString()} listings across ${new Set(results.flatMap(r => r.offers.map(o => o.storeId))).size} stores` : '';
+}
+function appendPage() {
+  const from = state.shown;
+  state.shown += PAGE;
+  $('#grid').insertAdjacentHTML('beforeend', lastResults.slice(from, state.shown).map(cardHTML).join(''));
+  $('#more').hidden = lastResults.length <= state.shown;
+  $('#moreBtn').textContent = `Show more (${(lastResults.length - state.shown).toLocaleString()} left)`;
 }
 
 function renderChips() {
   const f = state.f, chips = [];
   const add = (label, action) => chips.push(`<button class="chip" data-chip="${esc(action)}">${esc(label)}<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`);
   if (f.q) add(`“${f.q}”`, 'q');
-  for (const k of ARRAY_KEYS) for (const v of f[k]) add(k === 'store' ? STORE_BY_ID[v].name : k === 'version' ? VERSION_INFO[v].short : k === 'size' ? `Size ${v}` : v, `${k}:${v}`);
+  const labelFor = (k, v) => k === 'store' ? STORE_BY_ID[v]?.name : k === 'version' ? VERSION_INFO[v]?.short : k === 'size' ? `Size ${v}`
+    : k === 'era' ? (v === 'current' ? 'Current' : 'Classic') : k === 'fit' ? (v === 'Women' ? 'Women’s' : 'Men’s') : v;
+  for (const k of ARRAY_KEYS) for (const v of f[k]) add(labelFor(k, v), `${k}:${v}`);
   if (f.min > 0 || f.max < PRICE_CEIL) add(`${money(f.min, { compact: true })} – ${money(f.max, { compact: true })}`, 'price');
   if (f.onSale) add('On sale', 'onSale');
-  if (f.newOnly) add('New only', 'newOnly');
-  if (f.personalise) add('Printing', 'personalise');
-  if (!f.inStock) add('Incl. out of stock', 'inStock');
+  if (f.newOnly) add('No pre-owned', 'newOnly');
+  if (f.printed) add('With name & number', 'printed');
+  if (!f.inStock) add('Incl. sold out', 'inStock');
   $('#activeChips').innerHTML = chips.join('');
-  const n = chips.length;
   const dot = $('#filterCount');
-  dot.hidden = !n; dot.textContent = n;
-  // league rail state
+  dot.hidden = !chips.length; dot.textContent = chips.length;
   $$('#leagueRail .rail__item').forEach(b => {
     const v = b.dataset.league;
-    b.classList.toggle('is-on', v === '' ? !f.league.length : f.league.length === 1 && f.league[0] === v);
+    if (b.dataset.quick) b.classList.toggle('is-on', f.era.length === 1 && f.era[0] === 'classic' && !f.league.length);
+    else b.classList.toggle('is-on', v === '' ? !f.league.length && !(f.era.length === 1 && f.era[0] === 'classic') : f.league.length === 1 && f.league[0] === v);
   });
 }
 
 function update({ filters = true } = {}) {
+  if (state.view !== 'browse') return;
   if (filters) renderFilters();
   renderGrid();
   renderChips();
   writeURL($('#detail').open ? $('#detail').dataset.id : null);
+}
+
+/* ==========================================================================
+   Views
+   ========================================================================== */
+function setView(view, { scroll = true } = {}) {
+  state.view = view;
+  document.body.dataset.view = view;
+  if (view === 'browse') { renderFilters(); renderGrid(); renderChips(); }
+  writeURL($('#detail').open ? $('#detail').dataset.id : null);
+  if (scroll) scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+}
+
+function topSellers() {
+  const ranked = CATALOG.filter(j => j.bestSeller).sort((a, b) => b.bestSeller.score - a.bestSeller.score || b.storeCount - a.storeCount);
+  const pick = ranked.slice(0, 3);
+  if (pick.length < 3) {
+    const more = CATALOG.filter(j => !pick.includes(j) && j.inStock).sort((a, b) => b.storeCount - a.storeCount || b.offers.length - a.offers.length);
+    pick.push(...more.slice(0, 3 - pick.length));
+  }
+  return pick;
+}
+
+function renderHome() {
+  const listings = CATALOG.reduce((n, j) => n + j.offers.length, 0);
+  $('#statJerseys').textContent = CATALOG.length.toLocaleString();
+  $('#statOffers').textContent = listings.toLocaleString();
+  $('#statMulti').textContent = CATALOG.filter(j => j.storeCount > 1).length.toLocaleString();
+  $('#heroStores').textContent = STORES.length;
+  $('#heroCount').textContent = CATALOG.length.toLocaleString();
+  $('#heroUpdated').textContent = updatedText();
+  $('#footUpdated').textContent = updatedText();
+  $('#footStores').innerHTML = STORES.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a>`).join(', ');
+
+  const top = topSellers();
+  const sources = [...new Set(top.flatMap(j => j.bestSeller?.lists.map(l => STORE_BY_ID[l.storeId]?.name) ?? []))];
+  $('#top3Note').textContent = sources.length
+    ? `Ranked from the best-seller lists published by ${sources.join(' and ')}. Stores don’t share sales numbers, so this is the closest public signal.`
+    : 'No store published a best-seller list today, so these are the jerseys stocked by the most stores.';
+
+  $('#top3').innerHTML = top.map((j, i) => {
+    const r = summarise(j, j.offers);
+    return `<li class="podium" style="--c1:${j.colors[0]};--c2:${j.colors[1]}">
+      <button class="podium__media ${j.image ? 'has-photo' : ''}" data-open="${j.id}" aria-label="View ${esc(j.title)}">
+        <span class="podium__rank" aria-hidden="true">${i + 1}</span>
+        ${media(j)}
+      </button>
+      <div class="podium__body">
+        <p class="card__meta">${esc(j.league)} <span>·</span> ${esc(j.brand)}</p>
+        <h3 class="podium__title"><button data-open="${j.id}">${esc(j.team)}</button></h3>
+        <p class="card__kit">${esc(j.kit)} <span>${esc(j.season)}</span></p>
+        <p class="podium__rankline">${esc(bestRankLabel(j)) || `Stocked by ${j.storeCount} stores`}</p>
+        <div class="podium__foot">
+          <div class="card__price"><span class="from">${j.offers.length > 1 ? 'from' : ''}</span><b>${money(r.minPrice)}</b></div>
+          <button class="btn btn--ghost" data-open="${j.id}">Compare ${j.offers.length} listing${j.offers.length > 1 ? 's' : ''}</button>
+        </div>
+      </div>
+    </li>`;
+  }).join('');
+
+  const counts = Object.fromEntries(LEAGUES.map(l => [l, CATALOG.filter(j => j.league === l).length]));
+  const railItems = LEAGUES.map(l => `<button class="rail__item" data-league="${esc(l)}">${esc(l)} <span>${counts[l]}</span></button>`).join('') +
+    `<button class="rail__item rail__item--alt" data-quick="classic">Classics <span>${CATALOG.filter(j => j.era === 'classic').length}</span></button>`;
+  $('#homeRail').innerHTML = railItems;
+  $('#leagueRail').innerHTML = `<button class="rail__item" data-league="">All <span>${CATALOG.length}</span></button>` + railItems;
 }
 
 /* ==========================================================================
@@ -361,8 +468,8 @@ function openDetail(id, { keepFilters = false } = {}) {
   const dlg = $('#detail');
   dlg.dataset.id = id;
   if (!keepFilters) {
-    detailState.version = state.f.version.length === 1 ? state.f.version[0] : 'all';
-    detailState.size = state.f.size.length === 1 ? state.f.size[0] : null;
+    detailState.version = state.view === 'browse' && state.f.version.length === 1 ? state.f.version[0] : 'all';
+    detailState.size = state.view === 'browse' && state.f.size.length === 1 ? state.f.size[0] : null;
   }
   renderDetail(j);
   if (!dlg.open) { dlg.showModal(); dlg.scrollTop = 0; }
@@ -371,21 +478,20 @@ function openDetail(id, { keepFilters = false } = {}) {
 
 function renderDetail(j) {
   const dlg = $('#detail');
-  const versions = [...new Set(j.offers.map(o => o.version))].sort((a, b) => VERSION_ORDER.indexOf(a) - VERSION_ORDER.indexOf(b));
-  let offers = j.offers.filter(o => (detailState.version === 'all' || o.version === detailState.version));
-  if (detailState.size) offers = offers.filter(o => o.sizes[detailState.size] > 0);
-  offers = offers.slice().sort((a, b) => (b.inStock - a.inStock) || a.total - b.total);
+  const versions = versionsOf(j.offers);
+  let offers = j.offers.filter(o => detailState.version === 'all' || o.version === detailState.version);
+  if (detailState.size) offers = offers.filter(o => o.sizes[detailState.size] && o.inStock);
+  offers = offers.slice().sort((a, b) => (b.inStock - a.inStock) || a.price - b.price);
   const best = offers.find(o => o.inStock);
-  const priciest = offers.length ? Math.max(...offers.map(o => o.total)) : 0;
-  const lowest = Math.min(...j.history);
-  const atLow = j.minPrice <= lowest + 0.01;
+  const priciest = offers.filter(o => o.inStock && best && o.version === best.version).reduce((m, o) => Math.max(m, o.price), 0);
   const saved = state.wishlist.has(j.id);
-  const brandQ = QUALITY[j.brand] || QUALITY.Retro;
+  const hist = (j.history || []).map(([, v]) => v);
+  const since = j.history?.[0]?.[0];
 
   dlg.innerHTML = `
-  <div class="sheet__inner detail" style="--c1:${j.colors.p};--c2:${j.colors.s}">
+  <div class="sheet__inner detail" style="--c1:${j.colors[0]};--c2:${j.colors[1]}">
     <header class="sheet__bar">
-      <p class="crumbs">${esc(j.league)} <span>/</span> ${esc(j.team)} <span>/</span> ${esc(j.kit)}</p>
+      <p class="crumbs">${esc(j.league)} <span>/</span> ${esc(j.team)} <span>/</span> ${esc(j.kit)} ${esc(j.season)}</p>
       <div class="sheet__bar-actions">
         <button class="icon-btn" data-share aria-label="Copy link"><svg class="i" viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg></button>
         <button class="icon-btn ${saved ? 'is-on' : ''}" data-save="${j.id}" aria-pressed="${saved}" aria-label="Save"><svg class="i" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9.2-9A5 5 0 0 1 12 6a5 5 0 0 1 9.2 5c-2.2 4.6-9.2 9-9.2 9z"/></svg></button>
@@ -395,32 +501,32 @@ function renderDetail(j) {
 
     <div class="detail__grid">
       <div class="detail__visual">
-        <div class="detail__stage">${jerseySVG(j, { detail: true })}</div>
+        <div class="detail__stage ${j.image ? 'has-photo' : ''}">${media(j, 'photo--lg')}</div>
         <div class="history">
           <div class="history__head">
-            <span>Lowest listed price · 12 weeks</span>
-            <b class="${atLow ? 'up' : ''}">${atLow ? 'At its lowest' : `Low was ${money(lowest)}`}</b>
+            <span>Lowest listed price</span>
+            <b>${hist.length > 1 ? (j.minPrice <= Math.min(...hist) + 0.01 ? 'At its lowest' : `Low was ${money(Math.min(...hist))}`) : money(j.minPrice)}</b>
           </div>
-          ${sparklineSVG(j.history)}
-          <div class="history__axis"><span>12 wks ago</span><span>Today ${money(j.minPrice)}</span></div>
+          ${hist.length > 1 ? sparklineSVG(hist) : `<p class="history__empty">Price tracking started ${since ? new Date(since).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'today'}. The chart fills in as prices are re-checked each day.</p>`}
+          ${hist.length > 1 ? `<div class="history__axis"><span>${esc(since)}</span><span>Today</span></div>` : ''}
         </div>
-        ${j.story ? `<blockquote class="story">${esc(j.story)}</blockquote>` : ''}
+        ${j.bestSeller ? `<p class="detail__rank"><span class="tag tag--gold">Best seller</span> ${esc(bestRankLabel(j))}</p>` : ''}
       </div>
 
       <div class="detail__info">
-        <p class="eyebrow">${esc(j.brand === 'Retro' ? 'Vintage & reissue' : j.brand)} · ${esc(j.season)}</p>
+        <p class="eyebrow">${esc(j.brand)} · ${esc(j.season)}${j.fit === 'Women' ? ' · Women’s' : ''}</p>
         <h2 id="detailTitle" class="detail__title">${esc(j.team)} <em>${esc(j.kit)}</em></h2>
 
         ${best ? `<div class="bestbox">
           <div>
-            <p class="bestbox__label">Best delivered price${detailState.size ? ` in ${detailState.size}` : ''}</p>
-            <p class="bestbox__price">${money(best.total)} ${best.rrp > best.price + 0.5 ? `<s>${money(best.rrp)}</s>` : ''}</p>
-            <p class="bestbox__meta"><b>${esc(STORE_BY_ID[best.storeId].name)}</b> · ${VERSION_INFO[best.version].short}${best.condition !== 'New' ? ` · ${esc(best.condition)}` : ''} · arrives ${arrival(best.delivery)}</p>
+            <p class="bestbox__label">Lowest price${detailState.size ? ` in ${detailState.size}` : ''}${detailState.version !== 'all' ? ` · ${VERSION_INFO[detailState.version].short}` : ''}</p>
+            <p class="bestbox__price">${money(best.price)} ${best.rrp > best.price + 0.5 ? `<s>${money(best.rrp)}</s>` : ''}</p>
+            <p class="bestbox__meta"><b>${esc(STORE_BY_ID[best.storeId]?.name)}</b> · ${VERSION_INFO[best.version].short}${best.condition !== 'New' ? ` · ${esc(best.condition)}` : ''}${local(best) ? ` · ${local(best)}` : ''}</p>
           </div>
-          <button class="btn btn--primary btn--lg" data-go="${best.id}">Go to store <svg class="i" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg></button>
+          <a class="btn btn--primary btn--lg" href="${esc(best.url)}" target="_blank" rel="noopener">Go to store <svg class="i" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
         </div>
-        ${priciest - best.total > 1 ? `<p class="savenote">You save <b>${money(priciest - best.total)}</b> vs. the most expensive listing shown.</p>` : ''}` :
-        `<div class="bestbox bestbox--none"><p>No store has this in ${detailState.size ? `size ${detailState.size}` : 'stock'} for the selected version.</p></div>`}
+        ${priciest - best.price > 1 ? `<p class="savenote">Up to <b>${money(priciest - best.price)}</b> cheaper than other listings of the same version.</p>` : ''}` :
+        `<div class="bestbox bestbox--none"><p>Nothing in stock${detailState.size ? ` in size ${detailState.size}` : ''} for this version right now.</p></div>`}
 
         <div class="pickers">
           <div class="picker">
@@ -433,9 +539,9 @@ function renderDetail(j) {
           <div class="picker">
             <span class="picker__label">Size</span>
             <div class="sizes sizes--sm">
-              ${SIZES.map(s => {
-                const any = j.offers.some(o => (detailState.version === 'all' || o.version === detailState.version) && o.sizes[s] > 0);
-                return `<button class="size ${detailState.size === s ? 'is-on' : ''}" data-dsize="${s}" ${any ? '' : 'disabled'}>${s}</button>`;
+              ${SIZES.slice(0, 7).map(s => {
+                const any = j.offers.some(o => (detailState.version === 'all' || o.version === detailState.version) && o.inStock && o.sizes[s]);
+                return `<button class="size ${detailState.size === s ? 'is-on' : ''}" data-dsize="${s}" ${any || detailState.size === s ? '' : 'disabled'}>${s}</button>`;
               }).join('')}
             </div>
           </div>
@@ -443,26 +549,28 @@ function renderDetail(j) {
 
         <h3 class="sub">Where to buy <span>${offers.length} listing${offers.length === 1 ? '' : 's'}</span></h3>
         <ol class="offers">
-          ${offers.map((o, idx) => offerRow(o, idx === 0 && o.inStock, detailState.size)).join('') || '<li class="fhint">Nothing matches — try another size or version.</li>'}
+          ${offers.map((o, idx) => offerRow(o, idx === 0 && o.inStock && offers.length > 1, detailState.size)).join('') || '<li class="fhint">Nothing matches. Try another size or version.</li>'}
         </ol>
 
-        <h3 class="sub">Build quality <span>what you’re paying for</span></h3>
+        <h3 class="sub">What you’re buying <span>typical build by version</span></h3>
         <div class="quality">
-          ${Object.entries(brandQ).filter(([v]) => versions.includes(v)).map(([v, q]) => `
-            <div class="qcard qcard--${v.toLowerCase()}">
-              <div class="qcard__head"><span class="vchip vchip--${v.toLowerCase()}">${VERSION_INFO[v].short}</span><span class="stars" aria-label="Quality ${q.score} of 5">${'●'.repeat(q.score)}<i>${'●'.repeat(5 - q.score)}</i></span></div>
+          ${versions.map(v => {
+            const q = QUALITY[j.brand]?.[v] || GENERIC_QUALITY[v];
+            const ps = j.offers.filter(o => o.version === v && o.inStock).map(o => o.price);
+            return `<div class="qcard">
+              <div class="qcard__head"><span class="vchip vchip--${v.toLowerCase()}">${VERSION_INFO[v].short}</span><span class="muted">${ps.length ? `from ${money(Math.min(...ps))}` : 'sold out'}</span></div>
               <p class="qcard__blurb">${VERSION_INFO[v].blurb}</p>
               <dl>
-                <div><dt>Fabric tech</dt><dd>${q.tech}</dd></div>
-                <div><dt>Fit</dt><dd>${q.fit}</dd></div>
-                <div><dt>Crest</dt><dd>${q.crest}</dd></div>
-                <div><dt>Weight</dt><dd>~${q.weight} g</dd></div>
-                <div><dt>Material</dt><dd>${q.fabric}</dd></div>
-                <div><dt>From</dt><dd>${(() => { const ps = j.offers.filter(o => o.version === v).map(o => o.price); return ps.length ? money(Math.min(...ps)) : '—'; })()}</dd></div>
+                <div><dt>Fabric</dt><dd>${esc(q.tech)}</dd></div>
+                <div><dt>Fit</dt><dd>${esc(q.fit)}</dd></div>
+                <div><dt>Crest</dt><dd>${esc(q.crest)}</dd></div>
+                <div><dt>Weight</dt><dd>${esc(q.weight)}</dd></div>
               </dl>
-            </div>`).join('')}
+            </div>`;
+          }).join('')}
         </div>
-        ${versions.includes('Player') && versions.includes('Fan') ? `<p class="fhint">Tip: player versions run about one size small. Size up if you prefer a relaxed fit.</p>` : ''}
+        ${versions.includes('Player') && versions.includes('Fan') ? `<p class="fhint">Tip: player versions usually run about one size small.</p>` : ''}
+        ${versions.includes('Vintage') ? `<p class="fhint">Vintage shirts are one-offs: each listing is a single shirt in the size shown. Check photos and the condition notes on the store’s page.</p>` : ''}
       </div>
     </div>
 
@@ -471,44 +579,44 @@ function renderDetail(j) {
 }
 
 function offerRow(o, isBest, size) {
-  const s = STORE_BY_ID[o.storeId];
-  const stockQty = size ? o.sizes[size] : null;
-  const sizes = SIZES.map(z => `<span class="sz ${o.sizes[z] === 0 ? 'is-out' : o.sizes[z] <= 3 ? 'is-low' : ''} ${size === z ? 'is-sel' : ''}">${z}</span>`).join('');
+  const s = STORE_BY_ID[o.storeId] || { name: o.storeId, tone: '#999', type: '' };
+  const sizes = SIZES.slice(0, 7).filter(z => z in o.sizes || !Object.keys(o.sizes).length)
+    .map(z => `<span class="sz ${o.sizes[z] && o.inStock ? '' : 'is-out'} ${size === z ? 'is-sel' : ''}">${z}</span>`).join('');
   return `<li class="offer ${isBest ? 'is-best' : ''} ${o.inStock ? '' : 'is-oos'}">
     <div class="offer__store">
-      <i class="avatar" style="--t:${s.tone}">${s.name[0]}</i>
+      <i class="avatar" style="--t:${s.tone}">${esc(s.name[0])}</i>
       <div>
-        <p class="offer__name">${esc(s.name)} ${s.verified ? '<svg class="i verified" viewBox="0 0 24 24" aria-label="Verified retailer"><path d="M12 2l2.4 2.2 3.2-.4.9 3.1 2.8 1.6-1.1 3 1.1 3-2.8 1.6-.9 3.1-3.2-.4L12 22l-2.4-2.2-3.2.4-.9-3.1L2.7 15.5l1.1-3-1.1-3 2.8-1.6.9-3.1 3.2.4z"/><path d="m8.5 12 2.5 2.5 4.5-5" stroke="var(--bg)" stroke-width="2"/></svg>' : ''}</p>
-        <p class="offer__meta" title="${esc(s.type)}">★ ${s.rating} <span>(${(s.reviews / 1000).toFixed(1)}k reviews)</span></p>
+        <p class="offer__name">${esc(s.name)}</p>
+        <p class="offer__meta">${esc(s.type)} · ${esc(s.country)}</p>
       </div>
     </div>
     <div class="offer__what">
       <span class="vchip vchip--${o.version.toLowerCase()}">${VERSION_INFO[o.version].short}</span>
       ${o.condition !== 'New' ? `<span class="tag tag--muted">${esc(o.condition)}</span>` : ''}
-      ${o.personalisation ? '<span class="tag tag--muted">Printing</span>' : ''}
+      ${o.printing ? `<span class="tag tag--muted">${esc(o.printing)}</span>` : ''}
       ${o.onSale ? '<span class="tag tag--deal">Sale</span>' : ''}
     </div>
-    <div class="offer__sizes">${sizes}</div>
+    <div class="offer__sizes">${sizes || '<span class="muted">Size on store page</span>'}</div>
     <div class="offer__ship">
-      <p>${o.inStock ? `Arrives ${arrival(o.delivery)}` : 'Out of stock'}</p>
-      <p class="muted">${o.shipping ? `${money(o.shipping)} delivery` : 'Free delivery'} · ${s.returns}-day returns${stockQty != null && stockQty > 0 && stockQty <= 3 ? ` · <b class="warn">Only ${stockQty} left</b>` : ''}</p>
+      <p class="offer__title" title="${esc(o.title)}">${esc(o.title)}</p>
+      <p class="muted">${o.inStock ? 'In stock' : 'Sold out'}</p>
     </div>
     <div class="offer__price">
-      ${isBest ? '<span class="tag tag--gold">Best price</span>' : ''}
-      <p class="offer__total">${money(o.total)}</p>
-      <p class="muted">${o.shipping ? `${money(o.price)} + ship` : 'incl. delivery'}${o.rrp > o.price + 0.5 ? ` · <s>${money(o.rrp)}</s>` : ''}</p>
+      ${isBest ? '<span class="tag tag--gold">Lowest</span>' : ''}
+      <p class="offer__total">${money(o.price)}</p>
+      <p class="muted">${local(o) || 'store price'}${o.rrp > o.price + 0.5 ? ` · <s>${money(o.rrp)}</s>` : ''}</p>
     </div>
-    <button class="btn ${isBest ? 'btn--primary' : 'btn--ghost'} offer__go" data-go="${o.id}" ${o.inStock ? '' : 'disabled'}>Visit</button>
+    <a class="btn ${isBest ? 'btn--primary' : 'btn--ghost'} offer__go" href="${esc(o.url)}" target="_blank" rel="noopener" aria-label="View at ${esc(s.name)} (opens the store)">View <svg class="i" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
   </li>`;
 }
 
 function similarHTML(j) {
-  const sim = CATALOG.filter(x => x.id !== j.id && (x.team === j.team || (x.league === j.league && x.kit === j.kit)))
-    .sort((a, b) => (b.team === j.team) - (a.team === j.team) || b.popularity - a.popularity).slice(0, 6);
+  const sim = CATALOG.filter(x => x.id !== j.id && x.inStock && (x.team === j.team || (x.league === j.league && x.kit === j.kit && x.era === j.era)))
+    .sort((a, b) => (b.team === j.team) - (a.team === j.team) || (b.bestSeller?.score ?? 0) - (a.bestSeller?.score ?? 0) || b.storeCount - a.storeCount).slice(0, 6);
   if (!sim.length) return '';
   return `<section class="similar"><h3 class="sub">You might also like</h3><div class="similar__row">
-    ${sim.map(x => `<button class="mini" data-open="${x.id}" style="--c1:${x.colors.p}">
-      <span class="mini__art">${jerseySVG(x)}</span>
+    ${sim.map(x => `<button class="mini" data-open="${x.id}" style="--c1:${x.colors[0]}">
+      <span class="mini__art ${x.image ? 'has-photo' : ''}">${media(x)}</span>
       <span class="mini__t">${esc(x.team)}</span>
       <span class="mini__s">${esc(x.kit)} ${esc(x.season)} · from ${money(x.minPrice, { compact: true })}</span>
     </button>`).join('')}
@@ -524,7 +632,7 @@ function renderTray() {
   document.body.classList.toggle('has-tray', state.compare.length > 0);
   $('#trayItems').innerHTML = state.compare.map(id => {
     const j = BY_ID[id];
-    return `<div class="tray__item"><span class="tray__art">${jerseySVG(j)}</span><span><b>${esc(j.team)}</b><small>${esc(j.kit)} ${esc(j.season)}</small></span><button class="icon-btn icon-btn--sm" data-uncompare="${id}" aria-label="Remove ${esc(j.title)}"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`;
+    return `<div class="tray__item"><span class="tray__art ${j.image ? 'has-photo' : ''}">${media(j)}</span><span><b>${esc(j.team)}</b><small>${esc(j.kit)} ${esc(j.season)}</small></span><button class="icon-btn icon-btn--sm" data-uncompare="${id}" aria-label="Remove ${esc(j.title)}"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`;
   }).join('') + (state.compare.length < 3 ? `<div class="tray__slot">${state.compare.length === 1 ? 'Add 1–2 more' : 'Add 1 more'}</div>` : '');
   $('#trayCompare').disabled = state.compare.length < 2;
 }
@@ -542,28 +650,29 @@ function toggleCompare(id) {
 
 function renderCompare() {
   const items = state.compare.map(id => BY_ID[id]);
+  const live = j => j.offers.filter(o => o.inStock);
   const rows = [
     ['Lowest price', j => money(j.minPrice), j => j.minPrice, 'min'],
     ['Highest price', j => money(j.maxPrice), j => j.maxPrice],
     ['Stores', j => j.storeCount, j => j.storeCount, 'max'],
-    ['Versions', j => [...new Set(j.offers.map(o => o.version))].map(v => VERSION_INFO[v].short).join(', ')],
-    ['Fastest delivery', j => { const d = Math.min(...j.offers.filter(o => o.inStock).map(o => o.delivery[0])); return `${d} days`; }, j => Math.min(...j.offers.filter(o => o.inStock).map(o => o.delivery[0])), 'min'],
-    ['Sizes in stock', j => SIZES.filter(s => j.offers.some(o => o.sizes[s] > 0)).join(' · ')],
-    ['Fabric (top version)', j => { const q = QUALITY[j.brand] || QUALITY.Retro; const v = Object.keys(q)[0]; return `${q[v].tech}`; }],
-    ['Brand', j => j.brand],
-    ['Released', j => new Date(j.released).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })],
+    ['Listings in stock', j => live(j).length, j => live(j).length, 'max'],
+    ['Versions', j => versionsOf(j.offers).map(v => VERSION_INFO[v].short).join(', ')],
+    ['Sizes in stock', j => SIZES.filter(s => live(j).some(o => o.sizes[s])).join(' · ') || '—'],
+    ['Brand', j => esc(j.brand)],
+    ['Season', j => esc(j.season)],
+    ['Best seller', j => esc(bestRankLabel(j)) || '—'],
   ];
   $('#compare').innerHTML = `<div class="sheet__inner">
     <header class="sheet__bar"><h2 class="sheet__title">Side by side</h2><button class="icon-btn" data-close aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
-    <div class="cmp-table" style="--cols:${items.length}">
-      <div class="cmp-row cmp-row--head"><div></div>${items.map(j => `<div class="cmp-head" style="--c1:${j.colors.p}"><button data-open="${j.id}" class="cmp-art">${jerseySVG(j)}</button><b>${esc(j.team)}</b><small>${esc(j.kit)} ${esc(j.season)}</small></div>`).join('')}</div>
-      ${rows.map(([label, fmt, val, best]) => {
+    <div class="cmp-scroll"><div class="cmp-table" style="--cols:${items.length}">
+      <div class="cmp-row cmp-row--head"><div></div>${items.map(j => `<div class="cmp-head" style="--c1:${j.colors[0]}"><button data-open="${j.id}" class="cmp-art ${j.image ? 'has-photo' : ''}">${media(j)}</button><b>${esc(j.team)}</b><small>${esc(j.kit)} ${esc(j.season)}</small></div>`).join('')}</div>
+      ${rows.map(([label, show, val, best]) => {
         let winner = null;
         if (val && best) { const vals = items.map(val); const target = best === 'min' ? Math.min(...vals) : Math.max(...vals); if (vals.filter(v => v === target).length === 1) winner = vals.indexOf(target); }
-        return `<div class="cmp-row"><div class="cmp-label">${label}</div>${items.map((j, i) => `<div class="${i === winner ? 'is-win' : ''}">${fmt(j)}</div>`).join('')}</div>`;
+        return `<div class="cmp-row"><div class="cmp-label">${label}</div>${items.map((j, i) => `<div class="${i === winner ? 'is-win' : ''}">${show(j)}</div>`).join('')}</div>`;
       }).join('')}
       <div class="cmp-row"><div></div>${items.map(j => `<div><button class="btn btn--ghost btn--block" data-open="${j.id}">See stores</button></div>`).join('')}</div>
-    </div>
+    </div></div>
   </div>`;
 }
 
@@ -572,7 +681,7 @@ function renderCompare() {
    ========================================================================== */
 function toggleSave(id) {
   if (state.wishlist.has(id)) { state.wishlist.delete(id); toast('Removed from saved'); }
-  else { state.wishlist.add(id); toast('Saved — we’ll keep the best price handy'); }
+  else { state.wishlist.add(id); toast('Saved'); }
   store.set('wishlist', [...state.wishlist]);
   renderWishCount();
   $$(`[data-save="${id}"]`).forEach(b => { const on = state.wishlist.has(id); b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', on); });
@@ -588,60 +697,43 @@ function renderWishlist() {
   $('#wishlist').innerHTML = `<div class="sheet__inner">
     <header class="sheet__bar"><h2 class="sheet__title">Saved <span class="muted">${items.length}</span></h2><button class="icon-btn" data-close aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
     ${items.length ? `<ul class="wish">${items.map(j => `<li class="wish__item">
-      <button class="wish__art" data-open="${j.id}" style="--c1:${j.colors.p}">${jerseySVG(j)}</button>
-      <div class="wish__text"><button data-open="${j.id}"><b>${esc(j.team)}</b></button><small>${esc(j.kit)} ${esc(j.season)} · ${j.storeCount} stores</small><span class="wish__price">from ${money(j.minPrice)}</span></div>
+      <button class="wish__art ${j.image ? 'has-photo' : ''}" data-open="${j.id}" style="--c1:${j.colors[0]}">${media(j)}</button>
+      <div class="wish__text"><button data-open="${j.id}"><b>${esc(j.team)}</b></button><small>${esc(j.kit)} ${esc(j.season)} · ${j.storeCount} store${j.storeCount > 1 ? 's' : ''}</small><span class="wish__price">from ${money(j.minPrice)}</span></div>
       <button class="icon-btn icon-btn--sm" data-save="${j.id}" aria-label="Remove"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </li>`).join('')}</ul>
-    <div class="wish__foot"><span>Best total</span><b>${money(total)}</b></div>` :
+    <div class="wish__foot"><span>Lowest total</span><b>${money(total)}</b></div>` :
     `<div class="empty empty--small"><div class="empty__art" aria-hidden="true">♡</div><h3>Nothing saved yet</h3><p>Tap the heart on any jersey to keep it here.</p></div>`}
   </div>`;
 }
 
 /* ==========================================================================
-   Hero, rail, misc
+   Misc
    ========================================================================== */
-function renderHero() {
-  const offers = CATALOG.reduce((n, j) => n + j.offers.length, 0);
-  const avgSave = CATALOG.reduce((n, j) => n + likeForLikeSaving(j.offers), 0) / CATALOG.length;
-  $('#statJerseys').textContent = CATALOG.length;
-  $('#statOffers').textContent = offers;
-  $('#statSaving').textContent = `${Math.round(avgSave * 100)}%`;
-  $('#heroStores').textContent = STORES.length;
-  const picks = ['real-madrid-home-2025-26', 'fc-barcelona-home-2025-26', 'argentina-home-2026'].map(id => BY_ID[id]).filter(Boolean);
-  $('#heroStage').innerHTML = picks.map((j, i) => `<button class="hero__kit hero__kit--${i}" data-open="${j.id}" style="--c1:${j.colors.p}" tabindex="-1">
-    ${jerseySVG(j, { detail: true })}
-    <span class="hero__tag"><b>${esc(j.team)}</b><span>from ${money(j.minPrice, { compact: true })} · ${j.storeCount} stores</span></span>
-  </button>`).join('');
-}
-
-function renderRail() {
-  const counts = Object.fromEntries(LEAGUES.map(l => [l, CATALOG.filter(j => j.league === l).length]));
-  $('#leagueRail').innerHTML = `<button class="rail__item" data-league="">All <span>${CATALOG.length}</span></button>` +
-    LEAGUES.map(l => `<button class="rail__item" data-league="${esc(l)}">${esc(l)} <span>${counts[l]}</span></button>`).join('') +
-    `<button class="rail__item rail__item--alt" data-quick="retro">Classics <span>${CATALOG.filter(j => j.retro).length}</span></button>`;
-}
-
 let toastTimer;
 function toast(msg) {
   const t = $('#toast');
   t.textContent = msg; t.classList.add('is-on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('is-on'), 2400);
 }
-
 function applyTheme() {
-  const t = state.theme;
-  if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  if (state.theme) document.documentElement.dataset.theme = state.theme; else delete document.documentElement.dataset.theme;
 }
 
 /* ==========================================================================
    Events
    ========================================================================== */
 function bind() {
-  // Search with debounce
   const search = $('#search');
   search.value = state.f.q;
   let st;
-  search.addEventListener('input', () => { clearTimeout(st); st = setTimeout(() => { state.f.q = search.value.trim(); update(); }, 140); });
+  search.addEventListener('input', () => {
+    clearTimeout(st);
+    st = setTimeout(() => {
+      state.f.q = search.value.trim();
+      if (state.view !== 'browse' && state.f.q) setView('browse'); else update();
+    }, 160);
+  });
+  search.addEventListener('keydown', e => { if (e.key === 'Enter') { state.f.q = search.value.trim(); if (state.view !== 'browse') setView('browse'); else update(); } });
   document.addEventListener('keydown', e => {
     if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); search.focus(); search.select(); }
   });
@@ -649,7 +741,8 @@ function bind() {
   $('#currency').value = state.currency;
   $('#currency').addEventListener('change', e => {
     state.currency = e.target.value; store.set('currency', state.currency);
-    renderHero(); update();
+    renderHome();
+    if (state.view === 'browse') update();
     if ($('#detail').open) renderDetail(BY_ID[$('#detail').dataset.id]);
   });
 
@@ -667,11 +760,12 @@ function bind() {
     b.addEventListener('click', () => {
       state.density = b.dataset.density; store.set('density', state.density);
       $$('[data-density]').forEach(x => x.classList.toggle('is-on', x === b));
-      renderGrid();
+      renderGrid({ keepPage: true });
     });
   });
+  $('#moreBtn').addEventListener('click', appendPage);
 
-  // Filter panel
+  // Filters
   const body = $('#filterBody');
   body.addEventListener('change', e => {
     const el = e.target;
@@ -679,9 +773,8 @@ function bind() {
       const arr = state.f[el.dataset.key];
       if (el.checked) arr.push(el.value); else arr.splice(arr.indexOf(el.value), 1);
       update();
-    } else if (el.dataset.toggle) {
-      state.f[el.dataset.toggle] = el.checked; update();
-    }
+    } else if (el.dataset.toggle) { state.f[el.dataset.toggle] = el.checked; update(); }
+    else if (el.id === 'priceMin' || el.id === 'priceMax') update();
   });
   body.addEventListener('click', e => {
     const sz = e.target.closest('[data-size]');
@@ -706,21 +799,19 @@ function bind() {
       r.style.setProperty('--hi', `${(hi / ceilLocal) * 100}%`);
       $('#priceMinLabel').textContent = money(state.f.min, { compact: true });
       $('#priceMaxLabel').textContent = money(state.f.max, { compact: true }) + (state.f.max >= PRICE_CEIL ? '+' : '');
-      clearTimeout(st); st = setTimeout(() => update({ filters: false }), 60);
+      clearTimeout(st); st = setTimeout(() => { renderGrid(); renderChips(); }, 80);
     }
   });
-  body.addEventListener('change', e => { if (e.target.id === 'priceMin' || e.target.id === 'priceMax') update(); });
   body.addEventListener('toggle', e => {
     const g = e.target.closest('[data-group]'); if (!g) return;
-    const o = store.get('openGroups', { league: true, version: true, size: true, price: true, kit: true });
-    o[g.dataset.group] = g.open; store.set('openGroups', o);
+    const o = store.get('openGroups2', OPEN_DEFAULT);
+    o[g.dataset.group] = g.open; store.set('openGroups2', o);
   }, true);
 
   const resetAll = () => { state.f = DEFAULT_FILTERS(); state.teamQuery = ''; search.value = ''; update(); };
   $('#clearAll').addEventListener('click', resetAll);
   $('#emptyReset').addEventListener('click', resetAll);
 
-  // Mobile filter sheet
   const openF = () => { $('#filters').classList.add('is-open'); $('#scrim').hidden = false; document.body.classList.add('lock'); };
   const closeF = () => { $('#filters').classList.remove('is-open'); $('#scrim').hidden = true; document.body.classList.remove('lock'); };
   $('#openFilters').addEventListener('click', openF);
@@ -728,29 +819,31 @@ function bind() {
   $('#applyFilters').addEventListener('click', () => { closeF(); $('#results').scrollIntoView({ behavior: 'smooth' }); });
   $('#scrim').addEventListener('click', closeF);
 
-  // Chips
   $('#activeChips').addEventListener('click', e => {
     const c = e.target.closest('[data-chip]'); if (!c) return;
     const a = c.dataset.chip;
     if (a === 'q') { state.f.q = ''; search.value = ''; }
     else if (a === 'price') { state.f.min = 0; state.f.max = PRICE_CEIL; }
     else if (a === 'inStock') state.f.inStock = true;
-    else if (['onSale', 'newOnly', 'personalise'].includes(a)) state.f[a] = false;
+    else if (['onSale', 'newOnly', 'printed'].includes(a)) state.f[a] = false;
     else { const [k, ...rest] = a.split(':'); const v = rest.join(':'); state.f[k] = state.f[k].filter(x => x !== v); }
     update();
   });
 
-  // League rail
-  $('#leagueRail').addEventListener('click', e => {
+  // League rails (home + browse)
+  const railClick = e => {
     const b = e.target.closest('.rail__item'); if (!b) return;
-    if (b.dataset.quick === 'retro') { state.f.version = ['Retro']; state.f.league = []; }
-    else { state.f.league = b.dataset.league ? [b.dataset.league] : []; if (state.f.version.length === 1 && state.f.version[0] === 'Retro') state.f.version = []; }
-    update();
-    $('#catalog').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
+    if (b.dataset.quick === 'classic') { state.f.era = ['classic']; state.f.league = []; }
+    else { state.f.league = b.dataset.league ? [b.dataset.league] : []; state.f.era = []; }
+    if (state.view !== 'browse') setView('browse'); else update();
+  };
+  $('#leagueRail').addEventListener('click', railClick);
+  $('#homeRail').addEventListener('click', railClick);
 
-  // Global delegated clicks (cards, dialogs, tray)
+  // Global delegated clicks
   document.addEventListener('click', e => {
+    if (e.target.closest('[data-browse]')) { e.preventDefault(); setView('browse'); return; }
+    if (e.target.closest('[data-home]')) { e.preventDefault(); setView('home'); return; }
     const open = e.target.closest('[data-open]');
     if (open) {
       e.preventDefault();
@@ -768,14 +861,13 @@ function bind() {
       (navigator.clipboard?.writeText(url) || Promise.reject()).then(() => toast('Link copied'), () => toast('Copy the address bar to share'));
       return;
     }
-    const go = e.target.closest('[data-go]');
-    if (go) {
-      const [, sid] = go.dataset.go.split('__');
-      toast(`Demo mode — this would open ${STORE_BY_ID[sid].name}`);
-      return;
-    }
     const dv = e.target.closest('[data-dver]');
-    if (dv) { detailState.version = dv.dataset.dver; if (detailState.size && !BY_ID[$('#detail').dataset.id].offers.some(o => (detailState.version === 'all' || o.version === detailState.version) && o.sizes[detailState.size] > 0)) detailState.size = null; renderDetail(BY_ID[$('#detail').dataset.id]); return; }
+    if (dv) {
+      const j = BY_ID[$('#detail').dataset.id];
+      detailState.version = dv.dataset.dver;
+      if (detailState.size && !j.offers.some(o => (detailState.version === 'all' || o.version === detailState.version) && o.inStock && o.sizes[detailState.size])) detailState.size = null;
+      renderDetail(j); return;
+    }
     const ds = e.target.closest('[data-dsize]');
     if (ds) { detailState.size = detailState.size === ds.dataset.dsize ? null : ds.dataset.dsize; renderDetail(BY_ID[$('#detail').dataset.id]); return; }
   });
@@ -790,13 +882,12 @@ function bind() {
   $('#trayCompare').addEventListener('click', () => { renderCompare(); $('#compare').showModal(); });
   $('#wishlistBtn').addEventListener('click', () => { renderWishlist(); $('#wishlist').showModal(); });
 
-  // Close dialogs on backdrop click; keep URL tidy
   $$('dialog').forEach(d => {
     d.addEventListener('click', e => { if (e.target === d) d.close(); });
     d.addEventListener('close', () => { if (d.id === 'detail') writeURL(null); });
   });
 
-  // Top bar shadow on scroll
+  addEventListener('hashchange', () => setView(location.hash === '#browse' ? 'browse' : 'home'));
   const bar = $('#topbar');
   addEventListener('scroll', () => bar.classList.toggle('is-scrolled', scrollY > 8), { passive: true });
 }
@@ -810,10 +901,12 @@ function syncCompareChecks() {
    ========================================================================== */
 applyTheme();
 const deepLink = readURL();
-renderHero();
-renderRail();
+renderHome();
 bind();
-update();
+setView(state.view, { scroll: false });
 renderTray();
 renderWishCount();
+if (LOAD_ERROR) {
+  $('#top3').innerHTML = `<li class="empty empty--small"><h3>Couldn’t load the catalogue</h3><p>data/catalog.json is missing or unreachable. Run <code>node scripts/fetch-catalog.mjs</code> and reload.</p></li>`;
+}
 if (deepLink && BY_ID[deepLink]) openDetail(deepLink);
