@@ -140,7 +140,7 @@ const BRANDS = [
   ['joma', 'Joma'], ['errea', 'Errea'], ['score draw', 'Score Draw'], ['admiral', 'Admiral'], ['mizuno', 'Mizuno'], ['asics', 'Asics'],
   ['fila', 'Fila'], ['uhlsport', 'Uhlsport'], ['pony', 'Pony'], ['kelme', 'Kelme'], ['penalty', 'Penalty'], ['topper', 'Topper'],
   ['olympikus', 'Olympikus'], ['foundry', 'Foundry'], ['ellesse', 'Ellesse'], ['bukta', 'Bukta'], ['copa', 'COPA'], ['marathon', 'Marathon'],
-  ['erima', 'Erima'], ['patrick', 'Patrick'], ['sondico', 'Sondico'], ['warrior', 'Warrior'], ['legea', 'Legea'], ['meyba', 'Meyba'],
+  ['erima', 'Erima'], ['patrick', 'Patrick'], ['sondico', 'Sondico'], ['warrior', 'Warrior'], ['legea', 'Legea'], ['meyba', 'Meyba'], ['six5six', 'SIX5SIX'], ['shiv naresh', 'Shiv Naresh'],
 ];
 function brandOf(vendor, title) {
   const v = norm(vendor || '');
