@@ -76,7 +76,13 @@ async function findIconic(j) {
     const s = await api({ list: 'search', srsearch: q, srlimit: 3 });
     const hit = s?.query?.search?.find(h => fold(h.title).includes(teamWord) && (h.title.includes(String(j.seasonStart)) || h.title.includes(String(j.seasonStart + 1))));
     if (!hit) continue;
-    const d = await api({ generator: 'images', titles: hit.title, gimlimit: 60, prop: 'imageinfo', iiprop: 'url|size|extmetadata|mime', iiurlwidth: 1280 });
+    // 1) list the article's images and keep likely photos (season articles carry dozens of kit diagrams)
+    const list = await api({ prop: 'images', titles: hit.title, imlimit: 'max' });
+    const files = Object.values(list?.query?.pages ?? {}).flatMap(p => p.images ?? []).map(i => i.title)
+      .filter(t => /\.jpe?g$/i.test(t) && !BAD_FILE.test(t)).slice(0, 25);
+    if (!files.length) continue;
+    // 2) details for just those photos
+    const d = await api({ titles: files.join('|'), prop: 'imageinfo', iiprop: 'url|size|extmetadata|mime', iiurlwidth: 1280 });
     const cands = [];
     for (const p of Object.values(d?.query?.pages ?? {})) {
       const ii = p.imageinfo?.[0];
