@@ -11,7 +11,7 @@
    Results are cached in data/iconic.json (misses are retried after 30 days)
    and copied onto the jerseys in data/catalog.json as `iconic`.
 
-   Usage: node scripts/fetch-iconic.mjs        (ICONIC_MAX=300 lookups per run)
+   Usage: node scripts/fetch-iconic.mjs   (ICONIC_MAX=300 lookups, ICONIC_MINUTES=25 per run)
    ========================================================================== */
 import { readFile, writeFile } from 'node:fs/promises';
 
@@ -20,6 +20,7 @@ const CACHE = new URL('../data/iconic.json', import.meta.url);
 const API = 'https://en.wikipedia.org/w/api.php';
 const UA = 'JerseyHouseBot/1.0 (football kit price comparison; uses CC-licensed photos with credit)';
 const MAX = +(process.env.ICONIC_MAX || 300);
+const BUDGET_MS = +(process.env.ICONIC_MINUTES || 25) * 60_000; // stop looking up new photos after this long
 const RETRY_MISS_DAYS = 30;
 const WORLD_CUPS = new Set([1930, 1934, 1938, 1950, 1954, 1958, 1962, 1966, 1970, 1974, 1978, 1982, 1986, 1990, 1994, 1998, 2002, 2006, 2010, 2014, 2018, 2022, 2026]);
 const EUROS = new Map([[1980, 1980], [1984, 1984], [1988, 1988], [1992, 1992], [1996, 1996], [2000, 2000], [2004, 2004], [2008, 2008], [2012, 2012], [2016, 2016], [2020, 2020], [2021, 2020], [2024, 2024]]);
@@ -134,7 +135,9 @@ async function main() {
   }
   console.log(`${todo.length} team-seasons to look up (max ${MAX} this run)`);
   let found = 0, n = 0;
+  const t0 = Date.now();
   for (const j of todo.slice(0, MAX)) {
+    if (Date.now() - t0 > BUDGET_MS) { console.log(`  time budget reached; the rest continue next run`); break; }
     n++;
     const res = await findIconic(j);
     cache[keyOf(j)] = res ? { ...res, checked: new Date().toISOString().slice(0, 10) } : { miss: now };
