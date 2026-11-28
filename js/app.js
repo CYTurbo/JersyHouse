@@ -1,6 +1,6 @@
 import {
   CATALOG, STORES, STORE_BY_ID, QUALITY, GENERIC_QUALITY, VERSION_INFO, SIZES, KIT_TYPES,
-  LEAGUES, BRANDS, TEAMS_LIST, CURRENCIES, META, LOAD_ERROR, THUMBS_READY, ensureBack,
+  LEAGUES, BRANDS, TEAMS_LIST, CURRENCIES, META, LOAD_ERROR, THUMBS_READY, ensureGallery,
 } from './data.js';
 import { jerseySVG, sparklineSVG } from './jersey-svg.js';
 
@@ -13,7 +13,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const BY_ID = Object.fromEntries(CATALOG.map(j => [j.id, j]));
 const PRICE_CEIL = Math.max(50, Math.ceil(Math.max(0, ...CATALOG.flatMap(j => j.offers.map(o => o.price))) / 25) * 25);
 const PAGE = 48;
-const VERSION_ORDER = ['Player', 'Fan', 'Retro', 'Vintage'];
+const VERSION_ORDER = ['Player', 'Fan', 'Retro', 'Vintage', 'Unofficial'];
 
 const store = {
   get(k, fallback) { try { const v = localStorage.getItem('jh:' + k); return v == null ? fallback : JSON.parse(v); } catch { return fallback; } },
@@ -43,104 +43,53 @@ function media(j, cls = '', sizes = SIZES_CARD) {
   return photoTag(j.image, j.title, sizes, cls) + svg.replace('data-fallback', 'data-fallback hidden');
 }
 
-/* ---------- 3D viewer (js/viewer3d.js) + photo gallery ---------- */
+/* ---------- Photo gallery: store photos from different angles, then an iconic team photo ---------- */
 const jerseyPhotos = j => (j.images?.length ? j.images : [j.image]).filter(Boolean);
-
-function viewer3D(j) {
-  const imgs = jerseyPhotos(j);
-  if (!imgs.length) return `<div class="detail__stage">${media(j)}</div>`;
-  const sizes = '(max-width: 860px) 90vw, 560px';
-  return `<div class="j3d is-loading" data-j3d style="--c1:${j.colors[0]};--c2:${j.colors[1]}">
-    <div class="j3d__stage" data-j3d-stage tabindex="0" aria-label="3D view of ${esc(j.title)}. Drag or use arrow keys to turn it.">
-      <div class="j3d__poster">${photoTag(imgs[0], `${j.title}, front`, sizes, '', true)}</div>
-      <div class="j3d__photo" data-j3d-photo hidden></div>
+function gallerySlides(j) {
+  const slides = jerseyPhotos(j).slice(0, j.iconic?.src ? 4 : 5).map((src, i) => ({ src, kind: 'product', label: i === 0 ? 'Front' : `Photo ${i + 1}` }));
+  if (j.iconic?.src) slides.push({ src: j.iconic.src, kind: 'iconic', label: 'Iconic moment' });
+  return slides;
+}
+function galleryHTML(j) {
+  const slides = gallerySlides(j);
+  if (!slides.length) return `<div class="detail__stage">${media(j)}</div>`;
+  const ic = j.iconic;
+  return `<div class="gallery" data-gallery data-index="0" style="--c1:${j.colors[0]};--c2:${j.colors[1]}">
+    <div class="gallery__stage">
+      ${slides.map((sl, i) => `<figure class="gallery__slide gallery__slide--${sl.kind} ${i === 0 ? 'is-on' : ''}" data-slide="${i}" ${i ? 'aria-hidden="true"' : ''}>
+        ${sl.kind === 'iconic'
+          ? `<img class="gallery__iconic" src="${esc(sl.src)}" alt="${esc(ic.caption)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+             <figcaption class="gallery__credit">
+               <b>${esc(ic.caption)}</b>
+               <span>Photo: ${esc(ic.artist)} · <a href="${esc(ic.licenseUrl || ic.source)}" target="_blank" rel="noopener">${esc(ic.license)}</a> · <a href="${esc(ic.source)}" target="_blank" rel="noopener">Wikimedia Commons</a></span>
+             </figcaption>`
+          : photoTag(sl.src, `${j.title}, ${sl.label.toLowerCase()}`, '(max-width: 860px) 92vw, 560px', '', i === 0)}
+      </figure>`).join('')}
+      ${slides.length > 1 ? `<button class="gallery__nav gallery__nav--prev" data-gal="-1" aria-label="Previous photo"><svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+      <button class="gallery__nav gallery__nav--next" data-gal="1" aria-label="Next photo"><svg class="i" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+      <span class="gallery__count" data-gal-count>1 / ${slides.length}</span>` : ''}
     </div>
-    <div class="viewer3d__floor" aria-hidden="true"></div>
-    <div class="j3d__ui">
-      <span class="j3d__hint" data-j3d-hint><span class="j3d__badge">3D</span><span data-j3d-msg>Building 3D model…</span></span>
-      <span class="seg seg--text seg--sm" data-j3d-controls hidden>
-        <button class="seg__btn is-on" data-j3d-face="front">Front</button>
-        <button class="seg__btn" data-j3d-face="back">Back</button>
-        <button class="seg__btn" data-j3d-spin aria-label="Spin">↻</button>
-      </span>
-      <button class="btn btn--ghost btn--sm" data-j3d-back hidden>Back to 3D</button>
-    </div>
-  </div>
-  ${imgs.length > 1 ? `<div class="j3d__gallery" role="list" aria-label="Store photos">
-    <button class="j3d__thumb is-on" data-j3d-show="3d" role="listitem"><span class="j3d__thumb3d">3D</span><small>Model</small></button>
-    ${imgs.map((u, i) => `<button class="j3d__thumb" data-j3d-show="${i}" role="listitem">${photoTag(u, `${j.title}, photo ${i + 1}`, '72px')}<small data-j3d-label="${i}">${i === 0 ? 'Front' : 'Photo'}</small></button>`).join('')}
-  </div>` : ''}`;
+    ${slides.length > 1 ? `<div class="gallery__thumbs" role="tablist" aria-label="Photos">
+      ${slides.map((sl, i) => `<button class="gallery__thumb ${i === 0 ? 'is-on' : ''} ${sl.kind === 'iconic' ? 'gallery__thumb--iconic' : ''}" data-gal-go="${i}" role="tab" aria-selected="${i === 0}" aria-label="${esc(sl.label)}">
+        ${sl.kind === 'iconic' ? `<img src="${esc(sl.src)}" alt="" loading="lazy" referrerpolicy="no-referrer" /><span>★</span>` : photoTag(sl.src, '', '64px')}
+      </button>`).join('')}
+    </div>` : ''}
+  </div>`;
 }
-
-let viewerMod = null, viewerReady = null;
-const loadViewer = () => (viewerMod ??= (globalThis.__VIEWER3D__ ? Promise.resolve(globalThis.__VIEWER3D__) : import('./viewer3d.js')).then(m => (viewerReady = m)));
-function teardownViewer() {
-  const st = $('#detail [data-j3d-stage]');
-  if (st && viewerReady) viewerReady.unmount(st);
+function galleryGo(root, to, relative = false) {
+  const g = root.querySelector('[data-gallery]'); if (!g) return;
+  const slides = g.querySelectorAll('[data-slide]'); const n = slides.length;
+  let i = relative ? (+g.dataset.index + to + n) % n : to;
+  g.dataset.index = i;
+  slides.forEach((s, k) => { s.classList.toggle('is-on', k === i); s.setAttribute('aria-hidden', k !== i); });
+  g.querySelectorAll('[data-gal-go]').forEach((t, k) => { t.classList.toggle('is-on', k === i); t.setAttribute('aria-selected', k === i); });
+  const c = g.querySelector('[data-gal-count]'); if (c) c.textContent = `${i + 1} / ${n}`;
 }
-async function initViewer(root, j) {
-  const el = root.querySelector('[data-j3d]');
-  if (!el) return;
-  const stage = el.querySelector('[data-j3d-stage]');
-  const msg = el.querySelector('[data-j3d-msg]');
-  const controls = el.querySelector('[data-j3d-controls]');
-  const imgs = jerseyPhotos(j).map(u => imgAt(u, 1200));
-  const mod = await loadViewer().catch(() => null);
-  if (!mod) { el.classList.remove('is-loading'); msg.textContent = '3D unavailable'; return; }
-  const res = await mod.mountJersey3D(stage, imgs, {
-    onState: ({ face }) => el.querySelectorAll('[data-j3d-face]').forEach(b => b.classList.toggle('is-on', b.dataset.j3dFace === face)),
-  });
-  if (res.mode === 'gone') return;
-  el.classList.remove('is-loading');
-  if (res.mode === '3d') {
-    el.classList.add('is-3d');
-    controls.hidden = false;
-    msg.textContent = res.hasBack ? 'Drag to spin · 360°' : 'Drag to spin · no back photo from store';
-    const backBtn = el.querySelector('[data-j3d-face="back"]');
-    if (!res.hasBack) backBtn.title = 'The store has no photo of the back, so the reverse shows the fabric colour';
-    if (res.backIndex > 0) { const l = root.querySelector(`[data-j3d-label="${res.backIndex}"]`); if (l) l.textContent = 'Back'; }
-  } else {
-    el.classList.add('is-flat');
-    msg.textContent = res.reason === 'photo' ? 'Store photo · 3D needs a plain product shot' : 'Store photo · 3D not supported here';
-    root.querySelector('[data-j3d-show="3d"]')?.remove();
-  }
-  el.addEventListener('click', e => {
-    const f = e.target.closest('[data-j3d-face]');
-    if (f) mod.control(stage, 'face', f.dataset.j3dFace);
-    if (e.target.closest('[data-j3d-spin]')) mod.control(stage, 'spin');
-  });
-  stage.addEventListener('keydown', e => {
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); mod.control(stage, 'nudge', e.key === 'ArrowLeft' ? -0.5 : 0.5); }
-  });
-}
-
-/** Gallery: show a store photo in place of the 3D model, or go back to 3D. */
-function showGalleryItem(root, which) {
-  const el = root.querySelector('[data-j3d]'); if (!el) return;
-  const photo = el.querySelector('[data-j3d-photo]');
-  const j = BY_ID[$('#detail').dataset.id];
-  root.querySelectorAll('[data-j3d-show]').forEach(b => b.classList.toggle('is-on', b.dataset.j3dShow === String(which)));
-  const showing3d = which === '3d';
-  photo.hidden = showing3d;
-  el.classList.toggle('is-photo', !showing3d);
-  el.querySelector('[data-j3d-back]').hidden = showing3d || !el.classList.contains('is-3d');
-  el.querySelector('[data-j3d-controls]').hidden = !showing3d || !el.classList.contains('is-3d');
-  el.querySelector('[data-j3d-hint]').hidden = !showing3d;
-  if (!showing3d) photo.innerHTML = photoTag(jerseyPhotos(j)[+which], `${j.title}, photo ${+which + 1}`, '(max-width: 860px) 90vw, 560px', '', true);
-}
-
-/* Subtle 3D tilt on cards as the pointer moves over them */
-function bindTilt(container) {
-  container.addEventListener('pointermove', e => {
-    const m = e.target.closest('.card__media, .podium__media'); if (!m || e.pointerType !== 'mouse') return;
-    const r = m.getBoundingClientRect();
-    m.style.setProperty('--tx', `${(((e.clientY - r.top) / r.height) - 0.5) * -10}deg`);
-    m.style.setProperty('--ty', `${(((e.clientX - r.left) / r.width) - 0.5) * 14}deg`);
-  });
-  container.addEventListener('pointerout', e => {
-    const m = e.target.closest('.card__media, .podium__media');
-    if (m && !m.contains(e.relatedTarget)) { m.style.removeProperty('--tx'); m.style.removeProperty('--ty'); }
-  });
+function bindGallery(root) {
+  const g = root.querySelector('[data-gallery]'); if (!g) return;
+  let x0 = null;
+  g.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') x0 = e.clientX; });
+  g.addEventListener('pointerup', e => { if (x0 == null) return; const dx = e.clientX - x0; x0 = null; if (Math.abs(dx) > 40) galleryGo(root, dx < 0 ? 1 : -1, true); });
 }
 
 // Swap to drawn kit art when a store photo fails to load
@@ -156,7 +105,7 @@ document.addEventListener('error', e => {
    State
    ========================================================================== */
 const DEFAULT_FILTERS = () => ({
-  q: '', league: [], team: [], kit: [], version: [], brand: [], store: [], size: [], era: [], fit: [],
+  q: '', league: [], team: [], kit: [], version: [], brand: [], store: [], size: [], era: [], fit: [], seller: [],
   min: 0, max: PRICE_CEIL, inStock: true, onSale: false, newOnly: false, printed: false,
 });
 
@@ -175,7 +124,7 @@ const state = {
 };
 
 /* ---------- URL <-> state ---------- */
-const ARRAY_KEYS = ['league', 'team', 'kit', 'version', 'brand', 'store', 'size', 'era', 'fit'];
+const ARRAY_KEYS = ['league', 'team', 'kit', 'version', 'brand', 'store', 'size', 'era', 'fit', 'seller'];
 function readURL() {
   const p = new URLSearchParams(location.search);
   const f = DEFAULT_FILTERS();
@@ -234,7 +183,9 @@ const updatedText = () => (META.generatedAt ? `Prices updated ${dateFmt.format(n
 /* ==========================================================================
    Filtering
    ========================================================================== */
+const isLicensed = o => o.licensed !== false;
 function offerMatches(o, f, ignore) {
+  if (ignore !== 'seller' && f.seller.length && !f.seller.includes(isLicensed(o) ? 'licensed' : 'unofficial')) return false;
   if (ignore !== 'version' && f.version.length && !f.version.includes(o.version)) return false;
   if (ignore !== 'store' && f.store.length && !f.store.includes(o.storeId)) return false;
   if (ignore !== 'size' && f.size.length && !f.size.some(s => o.sizes[s] && o.inStock)) return false;
@@ -274,13 +225,19 @@ function likeForLikeSaving(offers) {
   return top > 0 ? 1 - cheapest.price / top : 0;
 }
 
+/** Card/summary figures. Licensed listings lead; unofficial copies are summarised separately. */
 function summarise(j, offers) {
-  const live = offers.filter(o => o.inStock);
-  const pool = live.length ? live : offers;
+  const lic = offers.filter(isLicensed), copies = offers.filter(o => !isLicensed(o));
+  const main = lic.length ? lic : copies;
+  const live = main.filter(o => o.inStock);
+  const pool = live.length ? live : main;
   const best = pool.reduce((a, b) => (b.price < a.price ? b : a));
+  const liveCopies = copies.filter(o => o.inStock);
   return {
     j, offers, best,
+    licensed: lic.length > 0,
     minPrice: best.price, maxPrice: Math.max(...pool.map(o => o.price)),
+    copyMin: lic.length && liveCopies.length ? Math.min(...liveCopies.map(o => o.price)) : null,
     saving: likeForLikeSaving(pool),
     stores: new Set(offers.map(o => o.storeId)).size,
   };
@@ -315,6 +272,10 @@ function facetCount(key, value) {
    Rendering — filters
    ========================================================================== */
 const FILTER_GROUPS = [
+  { key: 'seller', title: 'Seller', options: () => [
+    { v: 'licensed', label: '✓ Licensed sellers', hint: 'Official stores, authorised retailers and genuine vintage' },
+    { v: 'unofficial', label: 'Unofficial copies', hint: 'Unlicensed replicas. Not made or approved by the club or kit brand' },
+  ] },
   { key: 'era', title: 'Era', inline: true, options: () => [{ v: 'current', label: 'Current' }, { v: 'classic', label: 'Classic' }] },
   { key: 'league', title: 'League', options: () => LEAGUES.map(v => ({ v, label: v })) },
   { key: 'team', title: 'Club / Nation', options: () => TEAMS_LIST.map(v => ({ v, label: v })), searchable: true },
@@ -322,9 +283,9 @@ const FILTER_GROUPS = [
   { key: 'version', title: 'Version & quality', options: () => VERSION_ORDER.map(v => ({ v, label: VERSION_INFO[v].label, hint: VERSION_INFO[v].blurb })) },
   { key: 'fit', title: 'Fit', inline: true, options: () => [{ v: 'Men', label: 'Men’s / unisex' }, { v: 'Women', label: 'Women’s' }] },
   { key: 'brand', title: 'Brand', inline: true, options: () => BRANDS.slice(0, 16).map(v => ({ v, label: v })) },
-  { key: 'store', title: 'Store', options: () => STORES.map(s => ({ v: s.id, label: s.name, hint: `${s.type} · ${s.country}` })) },
+  { key: 'store', title: 'Store', options: () => [...STORES].sort((a, b) => (b.licensed !== false) - (a.licensed !== false)).map(s => ({ v: s.id, label: `${s.licensed === false ? '' : '✓ '}${s.name}`, hint: `${s.type} · ${s.country}` })) },
 ];
-const OPEN_DEFAULT = { era: true, league: true, version: true, size: true, price: true, kit: true };
+const OPEN_DEFAULT = { seller: true, era: true, league: true, version: true, size: true, price: true, kit: true };
 
 function renderFilters() {
   const body = $('#filterBody');
@@ -411,16 +372,18 @@ const versionsOf = offers => [...new Set(offers.map(o => o.version))].sort((a, b
 const bestRankLabel = j => j.bestSeller ? j.bestSeller.lists.map(l => `#${l.rank} at ${STORE_BY_ID[l.storeId]?.name}`).join(' · ') : '';
 
 function cardHTML(r, i) {
-  const { j, offers, best, minPrice, maxPrice, saving, stores } = r;
+  const { j, offers, best, minPrice, maxPrice, saving, stores, licensed, copyMin } = r;
   const storeIds = [...new Set(offers.map(o => o.storeId))];
   const saved = state.wishlist.has(j.id);
   const comparing = state.compare.includes(j.id);
   const badges = [];
+  if (licensed) badges.push(`<span class="tag tag--licensed">✓ Licensed</span>`);
+  else badges.push(`<span class="tag tag--unofficial">Unofficial only</span>`);
   if (j.bestSeller) badges.push(`<span class="tag tag--gold">Best seller</span>`);
   if (saving >= 0.15) badges.push(`<span class="tag tag--deal">−${Math.round(saving * 100)}%</span>`);
   if (j.fit === 'Women') badges.push(`<span class="tag">Women’s</span>`);
 
-  return `<article class="card" style="--c1:${j.colors[0]};--c2:${j.colors[1]};--i:${i % PAGE}" data-id="${j.id}">
+  return `<article class="card ${licensed ? 'card--licensed' : 'card--unofficial'}" style="--c1:${j.colors[0]};--c2:${j.colors[1]};--i:${i % PAGE}" data-id="${j.id}">
     <button class="card__media ${j.image ? 'has-photo' : ''}" data-open="${j.id}" aria-label="View ${esc(j.title)}: compare ${stores} store${stores > 1 ? 's' : ''}">
       ${media(j)}
       <span class="card__badges">${badges.join('')}</span>
@@ -438,7 +401,8 @@ function cardHTML(r, i) {
         <b>${money(minPrice)}</b>
         ${maxPrice > minPrice + 0.5 ? `<span class="upto">– ${money(maxPrice, { compact: true })}</span>` : ''}
       </div>
-      <p class="card__best">${best.inStock ? 'Cheapest at' : 'Sold out at'} <b>${esc(STORE_BY_ID[best.storeId]?.name)}</b>${best.condition !== 'New' ? ` · ${esc(best.condition)}` : ''}</p>
+      <p class="card__best">${best.inStock ? (licensed ? 'Cheapest licensed at' : 'Cheapest at') : 'Sold out at'} <b>${esc(STORE_BY_ID[best.storeId]?.name)}</b>${best.condition !== 'New' ? ` · ${esc(best.condition)}` : ''}</p>
+      ${copyMin != null ? `<p class="card__copies">Unofficial copies from ${money(copyMin, { compact: true })}</p>` : ''}
       <div class="card__foot">
         <span class="stores" title="${esc(storeIds.map(id => STORE_BY_ID[id]?.name).join(', '))}">
           ${storeIds.slice(0, 4).map(id => `<i style="--t:${STORE_BY_ID[id]?.tone}">${esc(STORE_BY_ID[id]?.name[0])}</i>`).join('')}
@@ -481,7 +445,7 @@ function renderChips() {
   const f = state.f, chips = [];
   const add = (label, action) => chips.push(`<button class="chip" data-chip="${esc(action)}">${esc(label)}<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`);
   if (f.q) add(`“${f.q}”`, 'q');
-  const labelFor = (k, v) => k === 'store' ? STORE_BY_ID[v]?.name : k === 'version' ? VERSION_INFO[v]?.short : k === 'size' ? `Size ${v}`
+  const labelFor = (k, v) => k === 'seller' ? (v === 'licensed' ? 'Licensed sellers' : 'Unofficial copies') : k === 'store' ? STORE_BY_ID[v]?.name : k === 'version' ? VERSION_INFO[v]?.short : k === 'size' ? `Size ${v}`
     : k === 'era' ? (v === 'current' ? 'Current' : 'Classic') : k === 'fit' ? (v === 'Women' ? 'Women’s' : 'Men’s') : v;
   for (const k of ARRAY_KEYS) for (const v of f[k]) add(labelFor(k, v), `${k}:${v}`);
   if (f.min > 0 || f.max < PRICE_CEIL) add(`${money(f.min, { compact: true })} – ${money(f.max, { compact: true })}`, 'price');
@@ -595,8 +559,8 @@ function openDetail(id, { keepFilters = false } = {}) {
   }
   renderDetail(j);
   if (!dlg.open) { dlg.showModal(); dlg.scrollTop = 0; }
-  const hadBack = (j.images?.length ?? 0) > 1;
-  ensureBack(id).then(() => { if (!hadBack && j.images?.length > 1 && dlg.open && dlg.dataset.id === id) renderDetail(j, { rebuild: true }); });
+  const before = (j.images?.length ?? 0) + (j.iconic?.src ? 1 : 0);
+  ensureGallery(id).then(() => { if ((j.images?.length ?? 0) + (j.iconic?.src ? 1 : 0) !== before && dlg.open && dlg.dataset.id === id) renderDetail(j, { rebuild: true }); });
   writeURL(id);
 }
 
@@ -604,14 +568,13 @@ function renderDetail(j, { rebuild = false } = {}) {
   const dlg = $('#detail');
   const oldVisual = dlg.querySelector('.detail__visual');
   const keep = !rebuild && oldVisual && dlg.dataset.rendered === j.id;
-  if (!keep) teardownViewer();
   renderDetailHTML(j);
   if (keep) {
     // keep the live 3D model; only refresh the price history under it
     const fresh = dlg.querySelector('.detail__visual');
     oldVisual.querySelector('.history')?.replaceWith(fresh.querySelector('.history'));
     fresh.replaceWith(oldVisual);
-  } else initViewer(dlg, j);
+  } else bindGallery(dlg);
   dlg.dataset.rendered = j.id;
 }
 function renderDetailHTML(j) {
@@ -620,7 +583,10 @@ function renderDetailHTML(j) {
   let offers = j.offers.filter(o => detailState.version === 'all' || o.version === detailState.version);
   if (detailState.size) offers = offers.filter(o => o.sizes[detailState.size] && o.inStock);
   offers = offers.slice().sort((a, b) => (b.inStock - a.inStock) || a.price - b.price);
-  const best = offers.find(o => o.inStock);
+  const licOffers = offers.filter(isLicensed), copyOffers = offers.filter(o => !isLicensed(o));
+  // headline price comes from licensed sellers; copies only when nothing licensed is listed
+  const best = licOffers.find(o => o.inStock) ?? copyOffers.find(o => o.inStock);
+  const bestIsCopy = best && !isLicensed(best);
   const priciest = offers.filter(o => o.inStock && best && o.version === best.version).reduce((m, o) => Math.max(m, o.price), 0);
   const saved = state.wishlist.has(j.id);
   const hist = (j.history || []).map(([, v]) => v);
@@ -639,7 +605,7 @@ function renderDetailHTML(j) {
 
     <div class="detail__grid">
       <div class="detail__visual">
-        ${viewer3D(j)}
+        ${galleryHTML(j)}
         <div class="history">
           <div class="history__head">
             <span>Lowest listed price</span>
@@ -657,7 +623,7 @@ function renderDetailHTML(j) {
 
         ${best ? `<div class="bestbox">
           <div>
-            <p class="bestbox__label">Lowest price${detailState.size ? ` in ${detailState.size}` : ''}${detailState.version !== 'all' ? ` · ${VERSION_INFO[detailState.version].short}` : ''}</p>
+            <p class="bestbox__label">${bestIsCopy ? 'Lowest price · unofficial copy' : 'Lowest licensed price'}${detailState.size ? ` in ${detailState.size}` : ''}${detailState.version !== 'all' ? ` · ${VERSION_INFO[detailState.version].short}` : ''}</p>
             <p class="bestbox__price">${money(best.price)} ${best.rrp > best.price + 0.5 ? `<s>${money(best.rrp)}</s>` : ''}</p>
             <p class="bestbox__meta"><b>${esc(STORE_BY_ID[best.storeId]?.name)}</b> · ${VERSION_INFO[best.version].short}${best.condition !== 'New' ? ` · ${esc(best.condition)}` : ''}${local(best) ? ` · ${local(best)}` : ''}</p>
           </div>
@@ -686,9 +652,15 @@ function renderDetailHTML(j) {
         </div>
 
         <h3 class="sub">Where to buy <span>${offers.length} listing${offers.length === 1 ? '' : 's'}</span></h3>
-        <ol class="offers">
-          ${offers.map((o, idx) => offerRow(o, idx === 0 && o.inStock && offers.length > 1, detailState.size)).join('') || '<li class="fhint">Nothing matches. Try another size or version.</li>'}
-        </ol>
+        ${!offers.length ? '<p class="fhint">Nothing matches. Try another size or version.</p>' : ''}
+        ${licOffers.length ? `<section class="offers-group offers-group--licensed">
+          <h4 class="offers-group__title"><span class="lic-seal" aria-hidden="true">✓</span> Licensed sellers <small>Official stores, authorised retailers and genuine vintage</small></h4>
+          <ol class="offers">${licOffers.map((o, idx) => offerRow(o, idx === 0 && o.inStock && offers.length > 1, detailState.size)).join('')}</ol>
+        </section>` : ''}
+        ${copyOffers.length ? `<section class="offers-group offers-group--unofficial">
+          <h4 class="offers-group__title">Unofficial copies <small>Not made or licensed by the club or kit brand. Quality, fit and materials vary.</small></h4>
+          <ol class="offers">${copyOffers.map((o, idx) => offerRow(o, !licOffers.length && idx === 0 && o.inStock && offers.length > 1, detailState.size)).join('')}</ol>
+        </section>` : ''}
 
         <h3 class="sub">What you’re buying <span>typical build by version</span></h3>
         <div class="quality">
@@ -720,16 +692,18 @@ function offerRow(o, isBest, size) {
   const s = STORE_BY_ID[o.storeId] || { name: o.storeId, tone: '#999', type: '' };
   const sizes = !Object.keys(o.sizes).length ? '' : SIZES.slice(0, 7).filter(z => z in o.sizes)
     .map(z => `<span class="sz ${o.sizes[z] && o.inStock ? '' : 'is-out'} ${size === z ? 'is-sel' : ''}">${z}</span>`).join('');
-  return `<li class="offer ${isBest ? 'is-best' : ''} ${o.inStock ? '' : 'is-oos'}">
+  const lic = isLicensed(o);
+  return `<li class="offer ${lic ? 'offer--licensed' : 'offer--unofficial'} ${isBest ? 'is-best' : ''} ${o.inStock ? '' : 'is-oos'}">
     <div class="offer__store">
       <i class="avatar" style="--t:${s.tone}">${esc(s.name[0])}</i>
       <div>
         <p class="offer__name">${esc(s.name)}</p>
-        <p class="offer__meta">${esc(s.type)} · ${esc(s.country)}</p>
+        <p class="offer__meta">${lic ? '<span class="lic-badge" title="Licensed seller">✓ Licensed</span>' : '<span class="unof-badge">Unofficial</span>'} ${esc(s.type)} · ${esc(s.country)}</p>
       </div>
     </div>
     <div class="offer__what">
       <span class="vchip vchip--${o.version.toLowerCase()}">${VERSION_INFO[o.version].short}</span>
+      ${o.style ? `<span class="tag tag--muted">${esc(o.style)}</span>` : ''}
       ${o.condition !== 'New' ? `<span class="tag tag--muted">${esc(o.condition)}</span>` : ''}
       ${o.printing ? `<span class="tag tag--muted">${esc(o.printing)}</span>` : ''}
       ${o.onSale ? '<span class="tag tag--deal">Sale</span>' : ''}
@@ -744,7 +718,7 @@ function offerRow(o, isBest, size) {
       <p class="offer__total">${money(o.price)}</p>
       <p class="muted">${local(o) || 'store price'}${o.rrp > o.price + 0.5 ? ` · <s>${money(o.rrp)}</s>` : ''}</p>
     </div>
-    <a class="btn ${isBest ? 'btn--primary' : 'btn--ghost'} offer__go" href="${esc(o.url)}" target="_blank" rel="noopener" aria-label="View at ${esc(s.name)} (opens the store)">View <svg class="i" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
+    <a class="btn ${isBest && lic ? 'btn--primary' : 'btn--ghost'} offer__go" href="${esc(o.url)}" target="_blank" rel="noopener" aria-label="View at ${esc(s.name)} (opens the store)">View <svg class="i" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
   </li>`;
 }
 
@@ -874,6 +848,9 @@ function bind() {
   search.addEventListener('keydown', e => { if (e.key === 'Enter') { state.f.q = search.value.trim(); if (state.view !== 'browse') setView('browse'); else update(); } });
   document.addEventListener('keydown', e => {
     if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); search.focus(); search.select(); }
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && $('#detail').open && !/input|textarea|select/i.test(document.activeElement.tagName)) {
+      galleryGo($('#detail'), e.key === 'ArrowLeft' ? -1 : 1, true);
+    }
   });
 
   $('#currency').value = state.currency;
@@ -902,7 +879,6 @@ function bind() {
     });
   });
   $('#moreBtn').addEventListener('click', appendPage);
-  bindTilt($('#grid')); bindTilt($('#top3'));
 
   // Filters
   const body = $('#filterBody');
@@ -1001,9 +977,10 @@ function bind() {
       (navigator.clipboard?.writeText(url) || Promise.reject()).then(() => toast('Link copied'), () => toast('Copy the address bar to share'));
       return;
     }
-    const gs = e.target.closest('[data-j3d-show]');
-    if (gs) { showGalleryItem($('#detail'), gs.dataset.j3dShow); return; }
-    if (e.target.closest('[data-j3d-back]')) { showGalleryItem($('#detail'), '3d'); return; }
+    const gn = e.target.closest('[data-gal]');
+    if (gn) { galleryGo($('#detail'), +gn.dataset.gal, true); return; }
+    const gt = e.target.closest('[data-gal-go]');
+    if (gt) { galleryGo($('#detail'), +gt.dataset.galGo); return; }
     const dv = e.target.closest('[data-dver]');
     if (dv) {
       const j = BY_ID[$('#detail').dataset.id];
@@ -1027,7 +1004,7 @@ function bind() {
 
   $$('dialog').forEach(d => {
     d.addEventListener('click', e => { if (e.target === d) d.close(); });
-    d.addEventListener('close', () => { if (d.id === 'detail') { teardownViewer(); d.dataset.rendered = ''; writeURL(null); } });
+    d.addEventListener('close', () => { if (d.id === 'detail') { d.dataset.rendered = ''; writeURL(null); } });
   });
 
   addEventListener('hashchange', () => setView(location.hash === '#browse' ? 'browse' : 'home'));

@@ -24,8 +24,11 @@ const PAUSE_MS = 1200;
 // store's own currency on every listing so nothing depends on these alone.
 const FX_TO_USD = { USD: 1, GBP: 1.27, EUR: 1.08, INR: 1 / 84.5 };
 
-/* kind: 'retail'  — new stock (current kits and official retro reissues)
-         'resale'  — vintage / pre-owned specialists                    */
+/* kind: 'retail'     — new stock (current kits and official retro reissues)
+         'resale'     — vintage / pre-owned specialists (genuine shirts)
+         'unofficial' — sellers of unlicensed copies; shown with an "Unofficial" label
+   licensed: true for official brand/club stores, authorised retailers and
+   genuine vintage resellers; false for unlicensed copy sellers.            */
 const STORES = [
   { id: 'fifa', name: 'FIFA Official Store', host: 'store.fifa.com', currency: 'USD', country: 'US', kind: 'retail',
     type: 'Official FIFA store', collections: ['football-shirts', 'adidas-football-shirts', 'world-cup-2026-football-shirts', 'heritage-jersey', 'sale-jerseys'],
@@ -48,7 +51,26 @@ const STORES = [
     type: 'Vintage & pre-owned specialist', collections: ['retro-90s-football-shirts', '00s-football-shirts', 'classic-80s-football-shirts'] },
   { id: 'fsc', name: 'Football Shirt Collective', host: 'www.footballshirtcollective.com', currency: 'GBP', country: 'UK', kind: 'resale',
     type: 'Vintage & pre-owned specialist', collections: ['vintage-2000s-football-shirts', '2010s-football-shirts'] },
+  // Unlicensed copy sellers (India). Listed separately and labelled on the site.
+  { id: 'fanaacs', name: 'Fanaacs', host: 'fanaacs.com', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false,
+    type: 'Unlicensed copies', collections: [{ handle: null, pages: 6 }] },
+  { id: 'zealevince', name: 'Zeal Evince', host: 'zealevince.in', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false,
+    type: 'Unlicensed copies', source: 'woo', maxPages: 16 },
+  { id: 'jerseyarena', name: 'The Jersey Arena', host: 'thejerseyarena.in', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false,
+    type: 'Unlicensed copies', source: 'woo', maxPages: 16 },
+  { id: 'footballmonk', name: 'FootballMonk', host: 'footballmonk.in', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false,
+    type: 'Unlicensed copies', source: 'woo', maxPages: 16 },
 ];
+for (const st of STORES) st.licensed ??= true;
+
+/* Unlicensed sellers abbreviate club names; expand them before matching teams. */
+const ABBREV = [
+  [/\bRL\s+Madrid\b/gi, 'Real Madrid'], [/\bBRC\b/g, 'Barcelona'], [/\bARS\b/g, 'Arsenal'], [/\bLIV\b/g, 'Liverpool'],
+  [/\bCHEL\b/g, 'Chelsea'], [/\bAC\s+MIL\b/gi, 'AC Milan'], [/\bMIL\b/g, 'Milan'], [/\bAJX\b/g, 'Ajax'], [/\bTOTHAM\b/gi, 'Tottenham'],
+  [/\bMAN\s+UTD\b/gi, 'Manchester United'], [/\bMUFC\b/g, 'Manchester United'], [/\bMCFC\b/g, 'Manchester City'], [/\bJUVE\b/gi, 'Juventus'],
+  [/\bBVB\b/g, 'Borussia Dortmund'], [/\bATM\b/g, 'Atletico Madrid'], [/^\s*\[[^\]]*\]\s*/, ''],
+];
+const expandAbbrev = title => ABBREV.reduce((t, [re, rep]) => t.replace(re, rep), title);
 const MAX_PAGES = 4; // 250 products per page
 
 /* ---------------------------------------------------------------- fetch -- */
@@ -119,6 +141,31 @@ async function jsonLdProducts(store, path, maxPages) {
   return out;
 }
 
+/* WooCommerce shops: the public Store API (/wp-json/wc/store/v1/products). */
+async function wooProducts(store) {
+  const out = [];
+  const dec = s => String(s ?? '').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#039;|&apos;/g, "'");
+  for (let page = 1; page <= (store.maxPages ?? 10); page++) {
+    const items = await getJSON(`https://${store.host}/wp-json/wc/store/v1/products?per_page=100&page=${page}`);
+    if (!Array.isArray(items) || !items.length) break;
+    for (const it of items) {
+      const minor = 10 ** (it.prices?.currency_minor_unit ?? 2);
+      const price = +(it.prices?.price ?? 0) / minor, regular = +(it.prices?.regular_price ?? 0) / minor;
+      if (!price) continue;
+      const sizeAttr = (it.attributes ?? []).find(a => /size/i.test(a.name));
+      const sizes = (sizeAttr?.terms ?? []).map(t => dec(t.name));
+      out.push({
+        id: it.id, title: dec(it.name), handle: it.slug, url: it.permalink, vendor: '', tags: (it.categories ?? []).map(c => c.name).join(','),
+        options: sizes.length ? [{ name: 'Size' }] : [],
+        images: (it.images ?? []).slice(0, 6).map(im => ({ src: im.src, width: 1200 })),
+        variants: (sizes.length ? sizes : [null]).map(z => ({ option1: z, price: String(price), compare_at_price: regular > price ? String(regular) : null, available: !!it.is_in_stock })),
+      });
+    }
+    if (items.length < 100) break;
+  }
+  return out;
+}
+
 /* Listings checked by hand (for stores without a public feed): data/manual-listings.json */
 async function manualListings() {
   try { return JSON.parse(await readFile(new URL('../data/manual-listings.json', import.meta.url), 'utf8')); }
@@ -179,6 +226,8 @@ function seasonOf(t) {
 }
 
 function kitOf(t) {
+  // brand collaborations ("adidas x NTS", "Nike x Kobe") are special editions, not the regular kit
+  if (/(adidas|nike|puma|umbro|kappa|new balance|castore|hummel|macron)\s+x\s+[a-z]/.test(t)) return 'Special';
   if (word('goalkeeper|gk|keeper').test(t)) return 'Goalkeeper';
   if (word('third').test(t)) return 'Third';
   if (word('fourth').test(t)) return 'Fourth';
@@ -222,6 +271,7 @@ const CURRENT_FROM = new Date().getUTCFullYear() - 1; // e.g. 2025 when run in 2
 
 function parseProduct(store, p) {
   const tags = Array.isArray(p.tags) ? p.tags.join(',') : String(p.tags ?? '');
+  if (!store.licensed) p = { ...p, title: expandAbbrev(p.title).replace(/\b(\d{2})\s+(\d{2})\s+season\b/i, '$1/$2 season') };
   const t = norm(p.title);
   if (NOT_A_SHIRT.test(t) || /overshirt|t-shirt|tshirt/.test(t) || KIDS_TAG.test(tags)) return null;
   if (store.id === 'prodirect' && !/subtype_shirts/.test(tags)) return null;
@@ -246,7 +296,9 @@ function parseProduct(store, p) {
 
   let version, condition = 'New';
   const isPlayerSpec = word('authentic|match|player issue|player version|dri-fit adv|vapor|heat\\.rdy|pro').test(t);
-  if (store.kind === 'resale') {
+  if (store.kind === 'unofficial') {
+    version = 'Unofficial';
+  } else if (store.kind === 'resale') {
     condition = word('bnwt|bnib|w/ ?tags|with tags|new with tags').test(t) ? 'New with tags' : 'Pre-owned';
     if (word('match worn').test(t)) condition = 'Match worn';
     version = era === 'classic' ? 'Vintage' : (isPlayerSpec ? 'Player' : 'Fan');
@@ -272,6 +324,8 @@ function parseProduct(store, p) {
       url: p.url ?? `https://${store.publicHost ?? store.host}/products/${p.handle}`,
       title: p.title,
       version, condition,
+      licensed: store.licensed !== false,
+      style: store.licensed === false ? (isPlayerSpec ? 'Player-style' : 'Fan-style') : undefined,
       brand: brandOf(p.vendor, p.title),
       currency: store.currency,
       priceLocal: cheapest.price,
@@ -283,7 +337,7 @@ function parseProduct(store, p) {
       inStock: avail.length > 0,
       printing: printingOf(p.title),
       image: p.images?.[0]?.src ? cleanImg(p.images[0].src) : null,
-      images: (p.images ?? []).slice(0, 4).map(i => cleanImg(i.src)),
+      images: (p.images ?? []).slice(0, 6).map(i => cleanImg(i.src)),
       imgW: Math.min(...(p.images ?? []).slice(0, 2).map(i => i.width || 0), 99999) || 0,
       checked: p.checked ?? null,
     },
@@ -305,7 +359,9 @@ async function main() {
     console.log(`→ ${store.name}`);
     const seen = new Set();
     let kept = 0;
-    const sources = store.source === 'jsonld'
+    const sources = store.source === 'woo'
+      ? [{ label: 'store api', load: () => wooProducts(store) }]
+      : store.source === 'jsonld'
       ? store.pages.map(([path, n]) => ({ label: path, load: () => jsonLdProducts(store, path, n) }))
       : (store.collections ?? []).map(c => {
           const { handle, pages } = typeof c === 'string' ? { handle: c, pages: MAX_PAGES } : c;
@@ -362,8 +418,10 @@ async function main() {
     const offers = g.offers.sort((a, b) => (b.inStock - a.inStock) || a.price - b.price);
     const inStock = offers.filter(o => o.inStock);
     const pool = inStock.length ? inStock : offers;
+    // Brand from licensed listings (copies often carry no or wrong brand info)
     const brandCounts = {};
-    for (const o of offers) brandCounts[o.brand] = (brandCounts[o.brand] || 0) + 1;
+    const brandSrc = offers.filter(o => o.licensed && o.brand !== 'Other');
+    for (const o of (brandSrc.length ? brandSrc : offers)) brandCounts[o.brand] = (brandCounts[o.brand] || 0) + 1;
     const brand = Object.entries(brandCounts).sort((a, b) => b[1] - a[1])[0][0];
     const id = slug(`${g.team.name}-${g.kit}-${g.season.label}-${g.fit === 'Women' ? 'womens' : ''}`);
     const minPrice = Math.min(...pool.map(o => o.price));
@@ -377,9 +435,18 @@ async function main() {
       kit: g.kit, season: g.season.label, seasonStart: g.season.start, era: g.era, fit: g.fit, brand,
       title: `${g.team.name} ${g.kit} ${g.season.label}${g.fit === 'Women' ? " (Women's)" : ''}`,
       ...(() => {
-        // Prefer a front+back photo set, then the sharpest source, then in-stock listings
-        const pick = [...offers].sort((a, b) => ((b.images.length > 1) - (a.images.length > 1)) || (Math.min(b.imgW, 1600) - Math.min(a.imgW, 1600)) || (b.inStock - a.inStock))[0];
-        return { image: pick?.image ?? null, images: pick?.images?.length ? pick.images : (pick?.image ? [pick.image] : []) };
+        // Photo set: licensed sellers first, sharpest and most complete photo set first;
+        // fill up to 5 angles from other licensed listings; unofficial photos only if nothing else.
+        const ranked = [...offers].filter(o => o.images.length || o.image).sort((a, b) =>
+          (b.licensed - a.licensed) || (Math.min(b.imgW, 1600) - Math.min(a.imgW, 1600)) || (b.images.length - a.images.length) || (b.inStock - a.inStock));
+        const pool = ranked.some(o => o.licensed) ? ranked.filter(o => o.licensed) : ranked;
+        const images = [];
+        for (const o of pool) {
+          for (const u of (o.images.length ? o.images : [o.image])) if (u && !images.includes(u) && images.length < 5) images.push(u);
+          if (images.length >= 5) break;
+          if (images.length >= 3 && o !== pool[0]) break; // don't mix too many stores' photo styles
+        }
+        return { image: images[0] ?? null, images };
       })(),
       offers: offers.map(({ handle, images, imgW, ...o }) => ({ ...o, handle })),
       minPrice, maxPrice: Math.max(...pool.map(o => o.price)),

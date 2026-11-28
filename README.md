@@ -9,7 +9,8 @@ Every football jersey, from every store, in one place. Compare real prices, vers
 - **Filters:** era (current/classic), league, club/nation, kit, version (Player / Fan / Retro / Vintage), fit (men's/women's), brand, store, your size, price range, in stock, on sale, hide pre-owned, with player name. Each option shows a live count.
 - **Quality at a glance:** what player, fan, retro and vintage versions mean, with typical fabric, fit and crest per brand.
 - **Size-aware:** pick your size and listings without it in stock disappear.
-- **3D viewer:** drag to turn each jersey 360° using the store's front and back photos; cards tilt in 3D under the pointer.
+- **Photo gallery:** up to five store photos from different angles, ending with an iconic photo of the team from that season (freely licensed, credited).
+- **Licensed vs unofficial:** every listing is marked. Licensed sellers get a gold ✓ Licensed badge and appear first; unlicensed copy sellers are listed separately as "Unofficial copies". Filter by seller type.
 - **Sharp photos:** each jersey uses the highest-resolution photo set any store offers, requested at the right size for the screen.
 - **Indian stores:** PUMA India and SIX5SIX automatically, plus hand-checked adidas India and Nike India prices. A "Sold in India" shortcut filters to them; visitors in India see ₹ by default.
 - **Price history:** builds up from daily refreshes.
@@ -27,6 +28,10 @@ The catalogue in `data/catalog.json` is built from the **public Shopify product 
 | Lovell Sports | Current club & national kits | GBP | Shopify feed |
 | PUMA India | Official PUMA club & national kits, incl. Bengaluru FC | INR | schema.org data on listing pages |
 | adidas India, Nike India | Official kits | INR | Hand-checked (`data/manual-listings.json`) |
+| Fanaacs | **Unofficial copies** | INR | Shopify feed |
+| Zeal Evince, The Jersey Arena, FootballMonk | **Unofficial copies** | INR | WooCommerce Store API |
+
+Stores have a `licensed` flag in `scripts/fetch-catalog.mjs`. Unofficial sellers' listings get version "Unofficial" and are always labelled as copies on the site; their abbreviated club names ("RL Madrid", "BRC", "LIV"…) are expanded so they match the right jersey.
 | SIX5SIX | Official ISL kits (Kerala Blasters, Chennaiyin, FC Goa, SC Delhi…) | INR | Shopify feed |
 | COPA | Retro reissues | EUR | Shopify feed |
 | Vintage Football Shirts | Vintage & new-with-tags resale | GBP | Shopify feed |
@@ -40,7 +45,6 @@ The catalogue in `data/catalog.json` is built from the **public Shopify product 
 | adidas India and Nike India (automatic checks), Ajio, Myntra, Kitbag, UK Soccer Shop, Classic Football Shirts, Subside, World Soccer Shop, soccer.com | Block automated visitors (HTTP 403 / bot protection). We don't try to get around that. |
 | Amazon India, Flipkart | Their terms prohibit scraping. Their affiliate programmes (Amazon Associates, Flipkart Affiliate) give legitimate product data for free once you're accepted. |
 | Unisport | robots.txt disallows product pages. |
-| FootballMonk and similar "from ₹599" shops | Prices far below official RRP: not genuine shirts. Listing them would mislead buyers. |
 | FanCode Shop | Closed. |
 
 For blocked stores you can still add prices by hand: see **Hand-checked listings** below. The free long-term route is joining each store's **affiliate programme**: most give a free product feed (and pay commission), which is exactly what comparison sites use.
@@ -68,6 +72,10 @@ The fetch script merges them with the automatic listings, matches them to the sa
 The script only requests paths each store's `robots.txt` allows (it does **not** use `?sort_by=`, which these stores disallow for bots). It sends one request at a time with a pause in between and identifies itself with its own user agent.
 
 It recognises the team, season, kit (home/away/third/GK), version (player, fan, retro reissue, vintage original), condition, sizes in stock and printed player names from each listing. Then it groups the same jersey from different stores into one page.
+
+**Iconic photos.** `scripts/fetch-iconic.mjs` looks for a Creative Commons / public-domain photo of each team from that season on the matching Wikipedia season article (e.g. "2025–26 Arsenal F.C. season", "Argentina at the 1986 FIFA World Cup"), and stores the photographer, licence and source so the site can credit it. Results are cached in `data/iconic.json`; teams without a suitable free photo simply show the store photos.
+
+**Watermarks.** Product photos come from the stores. The gallery prefers licensed sellers' photos and only uses unofficial sellers' photos when nothing else exists. We don't edit watermarks out of anyone's photos.
 
 **Top 3 best sellers.** Stores don't publish sales numbers. The home page ranks jerseys by their position on the best-seller lists the stores publish themselves (FIFA Store's and COPA's), and says so on the page.
 

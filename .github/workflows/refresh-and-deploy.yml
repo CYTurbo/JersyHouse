@@ -27,11 +27,15 @@ jobs:
           node-version: 22
       - name: Fetch latest prices
         run: node scripts/fetch-catalog.mjs
+      - name: Find iconic team photos (Wikipedia / Wikimedia Commons, cached)
+        run: node scripts/fetch-iconic.mjs
+        env:
+          ICONIC_MAX: '250'
       - name: Commit updated catalogue
         run: |
           git config user.name "jersey-house-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/catalog.json data/history.json
+          git add data/catalog.json data/history.json data/iconic.json
           if git diff --cached --quiet; then
             echo "No price changes today."
           else

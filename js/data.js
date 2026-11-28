@@ -22,7 +22,7 @@ export const META = { generatedAt: raw.generatedAt, fx: raw.fxToUSD };
 
 /* Optional pre-packed photos for sandboxed previews that can't load images from
    store websites. Fronts load in the background, chunk by chunk; backs (for the
-   3D viewer) load when a jersey is opened. Each loaded chunk fires 'jh:thumbs'. */
+   the gallery) load when a jersey is opened. Each loaded chunk fires 'jh:thumbs'. */
 const PACK = globalThis.__THUMB_PACK__;
 const loadedChunks = new Map();
 function loadChunk(kind, idx) {
@@ -32,7 +32,11 @@ function loadChunk(kind, idx) {
       for (const j of raw.jerseys) {
         if (!map[j.id]) continue;
         if (kind === 'front') { j.image = map[j.id]; j.images = [map[j.id], ...(j.images.slice(1))]; }
-        else j.images = [j.image, map[j.id]];
+        else {
+          const g = map[j.id];
+          j.images = [j.image, ...(g.images ?? [])].filter(Boolean);
+          if (g.iconic && j.iconic) j.iconic = { ...j.iconic, src: g.iconic };
+        }
       }
       globalThis.dispatchEvent(new CustomEvent('jh:thumbs', { detail: { kind, ids: Object.keys(map) } }));
     }).catch(() => {}));
@@ -40,14 +44,14 @@ function loadChunk(kind, idx) {
   return loadedChunks.get(key);
 }
 if (PACK) {
-  for (const j of raw.jerseys) { j.image = null; j.images = []; }
+  for (const j of raw.jerseys) { j.image = null; j.images = []; if (j.iconic) j.iconic = { ...j.iconic, src: null }; }
   (async () => { for (let i = 0; i < PACK.front.files.length; i++) await loadChunk('front', i); })();
 }
-/** Make sure the back photo of a jersey is available (preview only). */
-export function ensureBack(id) {
-  if (!PACK?.back) return Promise.resolve();
-  const idx = PACK.back.map[id];
-  return idx == null ? Promise.resolve() : loadChunk('back', idx);
+/** Make sure a jersey's full photo gallery is available (preview only). */
+export function ensureGallery(id) {
+  if (!PACK?.gallery) return Promise.resolve();
+  const idx = PACK.gallery.map[id];
+  return idx == null ? Promise.resolve() : loadChunk('gallery', idx);
 }
 export const THUMBS_READY = Promise.resolve(false);
 
@@ -73,6 +77,7 @@ export const VERSION_INFO = {
   Fan:     { label: 'Fan / Stadium',      short: 'Fan',     blurb: 'Built for the stands. Heavier fabric, roomier cut, usually an embroidered crest.' },
   Retro:   { label: 'Retro reissue',      short: 'Retro',   blurb: 'Brand-new remakes of classic kits, sold by official licence holders.' },
   Vintage: { label: 'Vintage original',   short: 'Vintage', blurb: 'The original shirt from that season, sourced and condition-checked by a specialist.' },
+  Unofficial: { label: 'Unofficial copy', short: 'Copy', blurb: 'An unlicensed replica. Not made or approved by the club or kit brand; quality, fit and materials vary.' },
 };
 
 /* Typical build spec by brand — general product knowledge, not per-listing data. */
@@ -98,6 +103,7 @@ export const GENERIC_QUALITY = {
   Player:  { tech: 'Lightweight performance knit', fit: 'Slim', crest: 'Usually heat-applied', weight: 'Light' },
   Fan:     { tech: 'Standard polyester', fit: 'Regular', crest: 'Usually embroidered', weight: 'Medium' },
   Retro:   { tech: 'Period-style fabric', fit: 'Relaxed, period-correct', crest: 'Embroidered', weight: 'Medium–heavy' },
+  Unofficial: { tech: 'Varies by seller', fit: 'Varies; check the seller’s size chart', crest: 'Varies (printed or embroidered)', weight: 'Varies' },
   Vintage: { tech: 'Original fabric of its era', fit: 'Era-dependent (90s shirts run large)', crest: 'As originally made', weight: 'Varies' },
 };
 

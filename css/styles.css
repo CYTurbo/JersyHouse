@@ -732,92 +732,69 @@ code { font-size: .9em; background: var(--surface-2); padding: 1px 5px; border-r
   .hero { align-items: start; }
 }
 
-/* ==========================================================================
-   3D viewer & tilt
-   ========================================================================== */
-.card__media, .podium__media { perspective: 900px; }
-.card__media .photo, .podium__media .photo {
-  transform: rotateX(var(--tx, 0deg)) rotateY(var(--ty, 0deg)) translateZ(0);
-  transition: transform .5s cubic-bezier(.2,.7,.2,1);
-}
-.card:hover .card__media .photo, .podium:hover .podium__media .photo {
-  transform: rotateX(var(--tx, 0deg)) rotateY(var(--ty, 0deg)) scale(1.05);
-  transition-duration: .15s;
-}
-
-.viewer3d {
-  position: relative; aspect-ratio: 1; border-radius: 22px; overflow: hidden; border: 1px solid var(--line);
-  background: radial-gradient(110% 85% at 50% 0%, color-mix(in srgb, var(--c1) 18%, var(--plate)), var(--plate) 72%);
-  touch-action: pan-y; cursor: grab; user-select: none; outline-offset: 4px;
-  --sheen: 50%; --floor: 1;
-}
-.viewer3d.is-dragging { cursor: grabbing; }
-.viewer3d__scene { position: absolute; inset: 6% 8% 14%; perspective: 1100px; }
-.viewer3d__obj { position: absolute; inset: 0; transform-style: preserve-3d; will-change: transform; }
-.v3-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; display: grid; place-items: center; }
-.v3-face--front { transform: translateZ(6px); }
-.v3-face--back { transform: rotateY(180deg) translateZ(6px); }
-.v3-face .photo { position: static; width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; transform: none !important; }
-.viewer3d__sheen {
-  position: absolute; inset: 0; pointer-events: none; mix-blend-mode: soft-light;
-  background: linear-gradient(105deg, transparent calc(var(--sheen) - 22%), rgba(255,255,255,.55) var(--sheen), transparent calc(var(--sheen) + 22%));
-}
-.viewer3d__floor {
-  position: absolute; left: 22%; right: 22%; bottom: 9%; height: 7%; border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(0,0,0,.28), transparent); transform: scaleX(var(--floor)); filter: blur(4px);
-}
-.viewer3d__ui { position: absolute; left: 12px; right: 12px; bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-.viewer3d__hint { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #3b352b; background: rgba(255,255,255,.7); backdrop-filter: blur(6px); padding: 5px 10px; border-radius: 99px; }
-.viewer3d__hint .i { width: 16px; height: 16px; }
-.viewer3d .seg { background: rgba(255,255,255,.75); border-color: rgba(0,0,0,.08); }
-.viewer3d .seg__btn { color: #5c564b; height: 28px; padding: 0 12px; font-size: 12.5px; }
-.viewer3d .seg__btn.is-on { background: #1b1813; color: #fff; }
 .rail__item--india { border-color: color-mix(in srgb, #ff9933 45%, var(--line)); }
 .rail__item--india.is-on { background: #ff9933; border-color: #ff9933; color: #1b1300; }
 .rail__item--india.is-on span { color: rgba(27,19,0,.6); }
-@media (prefers-reduced-motion: reduce) { .card__media .photo, .podium__media .photo { transform: none !important; } }
-
 .sz--note { flex: 1; text-align: left; padding-left: 8px; font-weight: 600; background: transparent; color: var(--faint); }
 
 /* ==========================================================================
-   Real 3D viewer (three.js) + store photo gallery
+   Photo gallery
    ========================================================================== */
-.j3d {
+.gallery { display: grid; gap: 10px; }
+.gallery__stage {
   position: relative; aspect-ratio: 1; border-radius: 22px; overflow: hidden; border: 1px solid var(--line);
-  background: radial-gradient(110% 85% at 50% 0%, color-mix(in srgb, var(--c1) 20%, var(--plate)), var(--plate) 72%);
+  background: radial-gradient(110% 85% at 50% 0%, color-mix(in srgb, var(--c1) 16%, var(--plate)), var(--plate) 72%);
+  touch-action: pan-y;
 }
-.j3d__stage { position: absolute; inset: 0 0 12%; cursor: grab; touch-action: pan-y; outline-offset: -4px; }
-.j3d__stage:focus-visible { outline: 2px solid var(--accent); }
-.j3d__stage.is-dragging { cursor: grabbing; }
-.j3d.is-flat .j3d__stage, .j3d.is-photo .j3d__stage { cursor: default; }
-.j3d__canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; animation: j3dIn .6s ease both; }
-@keyframes j3dIn { from { opacity: 0; transform: scale(.96); } }
-.j3d__poster, .j3d__photo { position: absolute; inset: 4% 8% 0; display: grid; place-items: center; transition: opacity .4s; }
-.j3d__poster .photo, .j3d__photo .photo { position: static; width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; transform: none !important; }
-.j3d.is-3d .j3d__poster { opacity: 0; pointer-events: none; }
-.j3d.is-loading .j3d__poster { opacity: .55; filter: blur(1px); }
-.j3d__photo { background: var(--plate); inset: 0 0 12%; z-index: 2; padding: 4% 8% 0; }
-.j3d .viewer3d__floor { z-index: 0; }
-.j3d__ui { position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 3; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-.j3d__hint { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #3b352b; background: rgba(255,255,255,.78); backdrop-filter: blur(6px); padding: 4px 10px 4px 4px; border-radius: 99px; }
-.j3d__badge { display: inline-grid; place-items: center; height: 22px; padding: 0 8px; border-radius: 99px; background: #1b1813; color: #f4efe6; font-size: 11px; font-weight: 800; letter-spacing: .06em; }
-.j3d.is-loading .j3d__badge { animation: pulse3d 1.2s ease-in-out infinite; }
-@keyframes pulse3d { 50% { opacity: .45; } }
-.j3d.is-flat .j3d__badge { background: #8b8476; }
-.j3d .seg { background: rgba(255,255,255,.8); border-color: rgba(0,0,0,.08); }
-.j3d .seg__btn { color: #5c564b; height: 28px; padding: 0 12px; font-size: 12.5px; }
-.j3d .seg__btn.is-on { background: #1b1813; color: #fff; }
-.btn--sm { height: 32px; padding: 0 14px; font-size: 13px; }
-.j3d [data-j3d-back] { background: rgba(255,255,255,.85); color: #1b1813; border-color: rgba(0,0,0,.1); margin-left: auto; }
-.j3d__gallery { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: thin; }
-.j3d__thumb {
-  position: relative; flex: none; width: 72px; display: grid; gap: 4px; justify-items: center; padding: 4px 4px 5px; border-radius: 12px;
-  border: 1px solid var(--line); background: var(--surface); transition: border-color .2s;
+.gallery__slide { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; opacity: 0; transition: opacity .35s ease; pointer-events: none; }
+.gallery__slide.is-on { opacity: 1; pointer-events: auto; }
+.gallery__slide--product .photo { position: static; width: 88%; height: 88%; object-fit: contain; mix-blend-mode: multiply; transform: none !important; }
+.gallery__iconic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.gallery__credit {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 16px 14px; color: #fff; font-size: 12px; line-height: 1.45;
+  background: linear-gradient(transparent, rgba(0,0,0,.78));
 }
-.j3d__thumb .photo { position: static; width: 62px; height: 62px; object-fit: cover; border-radius: 8px; background: var(--plate); mix-blend-mode: normal; transform: none !important; }
-.j3d__thumb small { font-size: 10.5px; color: var(--muted); font-weight: 600; }
-.j3d__thumb.is-on { border-color: var(--accent); }
-.j3d__thumb.is-on small { color: var(--accent); }
-.j3d__thumb3d { display: grid; place-items: center; width: 62px; height: 62px; border-radius: 8px; font-weight: 800; font-size: 18px; letter-spacing: .04em;
-  color: #1b1813; background: radial-gradient(circle at 35% 30%, #fff, var(--plate) 60%, #d8d1c3); }
-@media (prefers-reduced-motion: reduce) { .j3d__canvas { animation: none; } }
+.gallery__credit b { display: block; font-size: 13.5px; font-weight: 600; margin-bottom: 2px; }
+.gallery__credit span { color: rgba(255,255,255,.75); }
+.gallery__credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.gallery__nav {
+  position: absolute; top: 50%; translate: 0 -50%; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; z-index: 2;
+  background: rgba(255,255,255,.85); color: #1b1813; box-shadow: 0 4px 14px rgba(0,0,0,.15); opacity: 0; transition: opacity .2s;
+}
+.gallery__stage:hover .gallery__nav, .gallery__nav:focus-visible { opacity: 1; }
+@media (hover: none) { .gallery__nav { opacity: 1; } }
+.gallery__nav--prev { left: 10px; } .gallery__nav--next { right: 10px; }
+.gallery__count { position: absolute; top: 12px; right: 12px; z-index: 2; font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: rgba(0,0,0,.45); color: #fff; font-variant-numeric: tabular-nums; }
+.gallery__thumbs { display: flex; gap: 8px; overflow-x: auto; padding: 2px; scrollbar-width: thin; }
+.gallery__thumb { position: relative; flex: none; width: 64px; height: 64px; border-radius: 12px; overflow: hidden; border: 2px solid transparent; background: var(--plate); transition: border-color .2s, opacity .2s; opacity: .7; }
+.gallery__thumb.is-on { border-color: var(--accent); opacity: 1; }
+.gallery__thumb:hover { opacity: 1; }
+.gallery__thumb .photo, .gallery__thumb img { position: static; width: 100%; height: 100%; object-fit: cover; mix-blend-mode: normal; transform: none !important; }
+.gallery__thumb--iconic span { position: absolute; right: 4px; bottom: 3px; font-size: 11px; color: #ffd87a; text-shadow: 0 1px 2px #000; }
+
+/* ==========================================================================
+   Licensed vs unofficial sellers
+   ========================================================================== */
+:root { --gold: #c9a34f; --gold-soft: rgba(201,163,79,.16); }
+.tag--licensed { background: linear-gradient(135deg, #e9cf8f, #b98a2e); color: #2a1d05; }
+.tag--unofficial { background: #e8e3da; color: #6b6457; font-weight: 700; }
+.card--licensed { border-color: color-mix(in srgb, var(--gold) 38%, var(--line)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 10%, transparent); }
+.card--licensed:hover { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold-soft), var(--shadow); }
+.card--unofficial { background: var(--bg-2); }
+.card--unofficial .card__media { filter: saturate(.85); }
+.card__copies { margin: -6px 0 10px; font-size: 12px; color: var(--faint); }
+.lic-badge, .unof-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 99px; font-size: 10.5px; font-weight: 800; letter-spacing: .03em; vertical-align: middle; }
+.lic-badge { background: linear-gradient(135deg, #e9cf8f, #b98a2e); color: #2a1d05; }
+.unof-badge { background: transparent; color: var(--faint); border: 1px dashed var(--line-2); font-weight: 700; }
+.offers-group { margin-top: 10px; }
+.offers-group + .offers-group { margin-top: 22px; }
+.offers-group__title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 10px; font-size: 14px; font-weight: 700; }
+.offers-group__title small { font-weight: 500; font-size: 12px; color: var(--faint); }
+.offers-group--licensed .offers-group__title { color: var(--gold); }
+.lic-seal { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: linear-gradient(135deg, #e9cf8f, #b98a2e); color: #2a1d05; font-size: 12px; }
+.offer--licensed { border-color: color-mix(in srgb, var(--gold) 35%, var(--line)); background: linear-gradient(90deg, var(--gold-soft), transparent 45%), var(--surface); position: relative; }
+.offer--licensed::before { content: ''; position: absolute; left: -1px; top: 14px; bottom: 14px; width: 3px; border-radius: 3px; background: linear-gradient(#e9cf8f, #b98a2e); }
+.offer--unofficial { background: var(--bg-2); border-style: dashed; }
+.offer--unofficial .offer__total { font-weight: 600; }
+.offers-group--unofficial { padding: 14px; border-radius: 18px; background: color-mix(in srgb, var(--surface-2) 60%, transparent); border: 1px dashed var(--line-2); }
+.vchip--unofficial { color: var(--faint); border-style: dashed; }
