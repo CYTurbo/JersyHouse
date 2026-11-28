@@ -29,7 +29,8 @@ The catalogue in `data/catalog.json` is built from the **public Shopify product 
 | PUMA India | Official PUMA club & national kits, incl. Bengaluru FC | INR | schema.org data on listing pages |
 | adidas India, Nike India | Official kits | INR | Hand-checked (`data/manual-listings.json`) |
 | Fanaacs | **Unofficial copies** | INR | Shopify feed |
-| Zeal Evince, The Jersey Arena, FootballMonk | **Unofficial copies** | INR | WooCommerce Store API |
+| Zeal Evince, The Jersey Arena, FootballMonk, Elite Jersey | **Unofficial copies** | INR | WooCommerce Store API |
+| The Dribble Store, Champions Kit | **Unofficial copies** | INR | Shopify feed |
 
 Stores have a `licensed` flag in `scripts/fetch-catalog.mjs`. Unofficial sellers' listings get version "Unofficial" and are always labelled as copies on the site; their abbreviated club names ("RL Madrid", "BRC", "LIV"…) are expanded so they match the right jersey.
 | SIX5SIX | Official ISL kits (Kerala Blasters, Chennaiyin, FC Goa, SC Delhi…) | INR | Shopify feed |
@@ -77,7 +78,9 @@ It recognises the team, season, kit (home/away/third/GK), version (player, fan, 
 
 **Watermarks.** Product photos come from the stores. The gallery prefers licensed sellers' photos and only uses unofficial sellers' photos when nothing else exists. We don't edit watermarks out of anyone's photos.
 
-**Top 3 best sellers.** Stores don't publish sales numbers. The home page ranks jerseys by their position on the best-seller lists the stores publish themselves (FIFA Store's and COPA's), and says so on the page.
+**Top 3 best sellers.** Ranked from real sales data where shops publish it: WooCommerce shops can list products by `popularity`, which is their recorded total sales, so the fetcher reads the top 60 from Zeal Evince, The Jersey Arena, FootballMonk and Elite Jersey. COPA's and FIFA Store's curated best-seller lists count at half weight. Each list contributes 1/rank per jersey; the page names the sources. Caveats: these are all-time totals, mostly from unofficial-copy shops in India. Official brands don't publish sales figures.
+
+**Photo quality.** Product photos smaller than 900px are skipped (when the feed reports a size), and iconic photos must come from an original at least 2400px wide.
 
 ### Daily refresh & hosting (GitHub Actions + GitHub Pages, both free)
 

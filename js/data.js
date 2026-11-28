@@ -18,7 +18,7 @@ if (!raw) {
   }
 }
 
-export const META = { generatedAt: raw.generatedAt, fx: raw.fxToUSD };
+export const META = { generatedAt: raw.generatedAt, fx: raw.fxToUSD, bestSellerSources: raw.bestSellerSources ?? [] };
 
 /* Optional pre-packed photos for sandboxed previews that can't load images from
    store websites. Fronts load in the background, chunk by chunk; backs (for the

@@ -11,7 +11,8 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const BY_ID = Object.fromEntries(CATALOG.map(j => [j.id, j]));
-const PRICE_CEIL = Math.max(50, Math.ceil(Math.max(0, ...CATALOG.flatMap(j => j.offers.map(o => o.price))) / 25) * 25);
+// Price slider tops out at ₹50,000 ("₹50,000+" = no upper limit); stored internally in USD
+const PRICE_CEIL = 50000 / CURRENCIES.INR.rate;
 const PAGE = 48;
 const VERSION_ORDER = ['Player', 'Fan', 'Retro', 'Vintage', 'Unofficial'];
 
@@ -369,7 +370,7 @@ function sizeStrip(offers) {
   }).join('');
 }
 const versionsOf = offers => [...new Set(offers.map(o => o.version))].sort((a, b) => VERSION_ORDER.indexOf(a) - VERSION_ORDER.indexOf(b));
-const bestRankLabel = j => j.bestSeller ? j.bestSeller.lists.map(l => `#${l.rank} at ${STORE_BY_ID[l.storeId]?.name}`).join(' · ') : '';
+const bestRankLabel = j => j.bestSeller ? j.bestSeller.lists.slice().sort((a, b) => a.rank - b.rank).slice(0, 3).map(l => `#${l.rank} ${l.kind === 'sales' ? 'in sales' : 'best-seller'} at ${STORE_BY_ID[l.storeId]?.name}`).join(' · ') : '';
 
 function cardHTML(r, i) {
   const { j, offers, best, minPrice, maxPrice, saving, stores, licensed, copyMin } = r;
@@ -509,9 +510,13 @@ function renderHome() {
 
   const top = topSellers();
   const sources = [...new Set(top.flatMap(j => j.bestSeller?.lists.map(l => STORE_BY_ID[l.storeId]?.name) ?? []))];
-  $('#top3Note').textContent = sources.length
-    ? `Ranked from the best-seller lists published by ${sources.join(' and ')}. Stores don’t share sales numbers, so this is the closest public signal.`
-    : 'No store published a best-seller list today, so these are the jerseys stocked by the most stores.';
+  const nameOf = id => STORE_BY_ID[id]?.name ?? id;
+  const salesShops = [...new Set(META.bestSellerSources.filter(x => x.kind === 'sales').map(x => nameOf(x.storeId)))];
+  const listShops = [...new Set(META.bestSellerSources.filter(x => x.kind !== 'sales').map(x => nameOf(x.storeId)))];
+  const join = a => a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0];
+  $('#top3Note').textContent = salesShops.length || listShops.length
+    ? `Ranked by real sales: the order ${join(salesShops)} rank products by recorded sales${listShops.length ? `, plus the best-seller lists published by ${join(listShops)}` : ''}. Sales rankings are all-time, so long-running favourites can rank high.`
+    : 'No store shared a sales ranking today, so these are the jerseys stocked by the most stores.';
 
   $('#top3').innerHTML = top.map((j, i) => {
     const r = summarise(j, j.offers);
@@ -558,7 +563,9 @@ function openDetail(id, { keepFilters = false } = {}) {
     detailState.size = state.view === 'browse' && state.f.size.length === 1 ? state.f.size[0] : null;
   }
   renderDetail(j);
-  if (!dlg.open) { dlg.showModal(); dlg.scrollTop = 0; }
+  if (!dlg.open) dlg.showModal();
+  dlg.scrollTop = 0;
+  dlg.querySelector('.sheet__inner')?.scrollIntoView({ block: 'start' });
   const before = (j.images?.length ?? 0) + (j.iconic?.src ? 1 : 0);
   ensureGallery(id).then(() => { if ((j.images?.length ?? 0) + (j.iconic?.src ? 1 : 0) !== before && dlg.open && dlg.dataset.id === id) renderDetail(j, { rebuild: true }); });
   writeURL(id);

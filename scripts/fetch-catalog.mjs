@@ -55,11 +55,17 @@ const STORES = [
   { id: 'fanaacs', name: 'Fanaacs', host: 'fanaacs.com', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false,
     type: 'Unlicensed copies', collections: [{ handle: null, pages: 6 }] },
   { id: 'zealevince', name: 'Zeal Evince', host: 'zealevince.in', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false,
-    type: 'Unlicensed copies', source: 'woo', maxPages: 16 },
+    type: 'Unlicensed copies', source: 'woo', maxPages: 16, salesRank: true },
   { id: 'jerseyarena', name: 'The Jersey Arena', host: 'thejerseyarena.in', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false,
-    type: 'Unlicensed copies', source: 'woo', maxPages: 16 },
+    type: 'Unlicensed copies', source: 'woo', maxPages: 16, salesRank: true },
   { id: 'footballmonk', name: 'FootballMonk', host: 'footballmonk.in', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false,
-    type: 'Unlicensed copies', source: 'woo', maxPages: 16 },
+    type: 'Unlicensed copies', source: 'woo', maxPages: 16, salesRank: true },
+  { id: 'elitejersey', name: 'Elite Jersey', host: 'elitejersey.in', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false,
+    type: 'Unlicensed copies', source: 'woo', maxPages: 16, salesRank: true },
+  { id: 'dribble', name: 'The Dribble Store', host: 'www.thedribblestore.com', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false,
+    type: 'Unlicensed copies', collections: [{ handle: null, pages: 6 }] },
+  { id: 'championskit', name: 'Champions Kit', host: 'championskit.in', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false,
+    type: 'Unlicensed copies', collections: [{ handle: null, pages: 6 }] },
 ];
 for (const st of STORES) st.licensed ??= true;
 
@@ -142,11 +148,11 @@ async function jsonLdProducts(store, path, maxPages) {
 }
 
 /* WooCommerce shops: the public Store API (/wp-json/wc/store/v1/products). */
-async function wooProducts(store) {
+async function wooProducts(store, { orderby = null, pages = store.maxPages ?? 10, perPage = 100 } = {}) {
   const out = [];
   const dec = s => String(s ?? '').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#039;|&apos;/g, "'");
-  for (let page = 1; page <= (store.maxPages ?? 10); page++) {
-    const items = await getJSON(`https://${store.host}/wp-json/wc/store/v1/products?per_page=100&page=${page}`);
+  for (let page = 1; page <= pages; page++) {
+    const items = await getJSON(`https://${store.host}/wp-json/wc/store/v1/products?per_page=${perPage}&page=${page}${orderby ? `&orderby=${orderby}&order=desc` : ''}`);
     if (!Array.isArray(items) || !items.length) break;
     for (const it of items) {
       const minor = 10 ** (it.prices?.currency_minor_unit ?? 2);
@@ -157,11 +163,12 @@ async function wooProducts(store) {
       out.push({
         id: it.id, title: dec(it.name), handle: it.slug, url: it.permalink, vendor: '', tags: (it.categories ?? []).map(c => c.name).join(','),
         options: sizes.length ? [{ name: 'Size' }] : [],
-        images: (it.images ?? []).slice(0, 6).map(im => ({ src: im.src, width: 1200 })),
+        // WordPress keeps originals up to 2560px; '-scaled' / full-size src are large
+        images: (it.images ?? []).slice(0, 6).map(im => ({ src: im.src, width: /-\d+x\d+\.\w+$/.test(im.src) ? 600 : 1500 })),
         variants: (sizes.length ? sizes : [null]).map(z => ({ option1: z, price: String(price), compare_at_price: regular > price ? String(regular) : null, available: !!it.is_in_stock })),
       });
     }
-    if (items.length < 100) break;
+    if (items.length < perPage) break;
   }
   return out;
 }
@@ -336,14 +343,19 @@ function parseProduct(store, p) {
       sizes,
       inStock: avail.length > 0,
       printing: printingOf(p.title),
-      image: p.images?.[0]?.src ? cleanImg(p.images[0].src) : null,
-      images: (p.images ?? []).slice(0, 6).map(i => cleanImg(i.src)),
+      image: sharpImages(p.images)[0] ?? null,
+      images: sharpImages(p.images).slice(0, 6),
       imgW: Math.min(...(p.images ?? []).slice(0, 2).map(i => i.width || 0), 99999) || 0,
       checked: p.checked ?? null,
     },
   };
 }
 
+/** Photos at least MIN_PHOTO px wide (unknown sizes are kept), so the gallery never shows blurry, upscaled images. */
+const MIN_PHOTO = 900;
+function sharpImages(images = []) {
+  return images.filter(i => i?.src && (i.width == null || i.width >= MIN_PHOTO)).map(i => cleanImg(i.src));
+}
 // Full-resolution image URL without size parameters; the site requests the size it needs.
 const cleanImg = u => (/cdn\.shopify|\/cdn\/shop\//.test(u) ? u.split('?')[0] : u);
 
@@ -384,7 +396,12 @@ async function main() {
     storeStats[store.id] = { scanned: seen.size, listed: kept };
     for (const handle of store.bestSellers ?? []) {
       const products = await collectionProducts(store, handle, 1);
-      bestLists.push({ storeId: store.id, handle, handles: products.map(p => p.handle), parsed: products.map(p => parseProduct(store, p)) });
+      bestLists.push({ storeId: store.id, kind: 'list', handle, handles: products.map(p => p.handle), parsed: products.map(p => parseProduct(store, p)) });
+    }
+    if (store.salesRank) {
+      // WooCommerce 'popularity' = products ordered by their recorded total sales
+      const products = await wooProducts(store, { orderby: 'popularity', pages: 1, perPage: 60 });
+      bestLists.push({ storeId: store.id, kind: 'sales', handle: 'popularity', handles: products.map(p => p.handle), parsed: products.map(p => parseProduct(store, p)) });
     }
   }
 
@@ -457,18 +474,22 @@ async function main() {
     });
   }
 
-  // Best sellers: reciprocal rank across the stores' own published best-seller lists
+  // Best sellers: reciprocal rank across real sales rankings (WooCommerce shops' recorded
+  // total sales) and stores' own curated best-seller lists (weighted half).
   const byKey = new Map(jerseys.map(j => [j.id, j]));
   const idOf = parsed => parsed && slug(`${parsed.team.name}-${parsed.kit}-${parsed.season.label}-${parsed.fit === 'Women' ? 'womens' : ''}`);
   for (const list of bestLists) {
     let rank = 0;
+    const seen = new Set();
+    const weight = list.kind === 'sales' ? 1 : 0.5;
     for (const parsed of list.parsed) {
       const j = parsed && byKey.get(idOf(parsed));
-      if (!j) continue;
+      if (!j || seen.has(j.id)) continue; // a jersey counts once per list (fan + player listings)
+      seen.add(j.id);
       rank++;
       j.bestSeller ??= { score: 0, lists: [] };
-      j.bestSeller.score += 1 / rank;
-      j.bestSeller.lists.push({ storeId: list.storeId, rank });
+      j.bestSeller.score += weight / rank;
+      j.bestSeller.lists.push({ storeId: list.storeId, rank, kind: list.kind });
     }
   }
 
@@ -476,6 +497,7 @@ async function main() {
 
   const catalog = {
     generatedAt: new Date().toISOString(),
+    bestSellerSources: bestLists.map(l => ({ storeId: l.storeId, kind: l.kind })),
     fxToUSD: FX_TO_USD,
     stores: STORES.map(({ collections, bestSellers, pages, source, ...s }) => ({ ...s, url: s.url ?? `https://${s.publicHost ?? s.host}`, ...storeStats[s.id] })),
     jerseys,

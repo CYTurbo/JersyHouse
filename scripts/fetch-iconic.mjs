@@ -22,6 +22,7 @@ const UA = 'JerseyHouseBot/1.0 (football kit price comparison; uses CC-licensed 
 const MAX = +(process.env.ICONIC_MAX || 300);
 const BUDGET_MS = +(process.env.ICONIC_MINUTES || 25) * 60_000; // stop looking up new photos after this long
 const RETRY_MISS_DAYS = 30;
+const MIN_W = 2400, MIN_H = 1300; // original photo size (px)
 const WORLD_CUPS = new Set([1930, 1934, 1938, 1950, 1954, 1958, 1962, 1966, 1970, 1974, 1978, 1982, 1986, 1990, 1994, 1998, 2002, 2006, 2010, 2014, 2018, 2022, 2026]);
 const EUROS = new Map([[1980, 1980], [1984, 1984], [1988, 1988], [1992, 1992], [1996, 1996], [2000, 2000], [2004, 2004], [2008, 2008], [2012, 2012], [2016, 2016], [2020, 2020], [2021, 2020], [2024, 2024]]);
 
@@ -83,11 +84,12 @@ async function findIconic(j) {
       .filter(t => /\.jpe?g$/i.test(t) && !BAD_FILE.test(t)).slice(0, 25);
     if (!files.length) continue;
     // 2) details for just those photos
-    const d = await api({ titles: files.join('|'), prop: 'imageinfo', iiprop: 'url|size|extmetadata|mime', iiurlwidth: 1280 });
+    const d = await api({ titles: files.join('|'), prop: 'imageinfo', iiprop: 'url|size|extmetadata|mime', iiurlwidth: 2000 });
     const cands = [];
     for (const p of Object.values(d?.query?.pages ?? {})) {
       const ii = p.imageinfo?.[0];
-      if (!ii || ii.mime !== 'image/jpeg' || ii.width < 800 || ii.width < ii.height * 0.9) continue;
+      // only large originals, so the photo stays sharp when shown big on high-resolution screens
+      if (!ii || ii.mime !== 'image/jpeg' || ii.width < MIN_W || ii.height < MIN_H || ii.width < ii.height * 0.9) continue;
       if (BAD_FILE.test(p.title)) continue;
       const m = ii.extmetadata ?? {};
       const license = strip(m.LicenseShortName?.value);
@@ -99,7 +101,7 @@ async function findIconic(j) {
       if (score < 3) continue;
       cands.push({
         score,
-        src: ii.thumburl || ii.url, width: ii.thumbwidth || ii.width, height: ii.thumbheight || ii.height,
+        src: ii.thumburl || ii.url, width: ii.thumbwidth || ii.width, height: ii.thumbheight || ii.height, origWidth: ii.width, origHeight: ii.height,
         file: p.title.replace(/^File:/, ''), source: ii.descriptionurl,
         article: hit.title, articleUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(hit.title.replace(/ /g, '_'))}`,
         caption: desc || p.title.replace(/^File:|\.jpe?g$/gi, ''),
@@ -128,7 +130,7 @@ async function main() {
     const k = keyOf(j);
     if (seen.has(k)) continue; seen.add(k);
     const c = cache[k];
-    if (c?.src) continue;
+    if (c?.src && c.origWidth >= MIN_W) continue; // entries from before the size rule are re-checked
     if (c?.miss && now - c.miss < RETRY_MISS_DAYS * 864e5) continue;
     if (!queries(j).length) continue;
     todo.push(j);
@@ -149,7 +151,7 @@ async function main() {
   let attached = 0;
   for (const j of catalog.jerseys) {
     const c = cache[keyOf(j)];
-    if (c?.src) { j.iconic = c; attached++; } else delete j.iconic;
+    if (c?.src && c.origWidth >= MIN_W) { j.iconic = c; attached++; } else delete j.iconic;
   }
   await writeFile(CATALOG, JSON.stringify(catalog));
   console.log(`✓ looked up ${n}, found ${found}; ${attached} jerseys now have an iconic photo`);

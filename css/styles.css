@@ -801,3 +801,18 @@ code { font-size: .9em; background: var(--surface-2); padding: 1px 5px; border-r
 .offer__meta .lic-badge { color: #2a1d05; }
 .offer__meta .unof-badge { color: var(--muted); }
 .offer__meta .lic-badge, .offer__meta .unof-badge { margin-right: 4px; }
+
+/* Mobile listing rows: stack so long store names never collide with the price */
+@media (max-width: 860px) {
+  .offer { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "store store" "what what" "ship ship" "sizes sizes" "price go"; row-gap: 10px; }
+  .offer__name { white-space: normal; }
+  .offer__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+  .offer__price { justify-items: start; text-align: left; }
+  .offer__price .tag { order: -1; }
+  .offer__sizes { flex-wrap: wrap; }
+  .offer__go { align-self: end; }
+  .offers-group--unofficial { padding: 10px; }
+  .gallery__thumbs { padding-bottom: 6px; scrollbar-width: none; }
+  .gallery__thumbs::-webkit-scrollbar { display: none; }
+}
+.offer__sizes .sz { flex: 0 0 auto; min-width: 34px; padding: 3px 6px; }
