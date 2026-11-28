@@ -40,7 +40,7 @@ function photoTag(url, alt, sizes, cls = '', eager = false) {
 const SIZES_CARD = '(max-width: 860px) 50vw, (max-width: 1400px) 25vw, 320px';
 function media(j, cls = '', sizes = SIZES_CARD) {
   const svg = jerseySVG(artOf(j)).replace('<svg ', '<svg data-fallback ');
-  if (!j.image) return svg;
+  if (!j.image) return svg + '<span class="nophoto">No official photo yet</span>';
   return photoTag(j.image, j.title, sizes, cls) + svg.replace('data-fallback', 'data-fallback hidden');
 }
 
@@ -394,7 +394,7 @@ function cardHTML(r, i) {
       <svg class="i" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9.2-9A5 5 0 0 1 12 6a5 5 0 0 1 9.2 5c-2.2 4.6-9.2 9-9.2 9z"/></svg>
     </button>
     <div class="card__body">
-      <p class="card__meta">${esc(j.league)} <span>·</span> ${esc(j.brand)}</p>
+      <p class="card__meta">${esc(j.league)}${j.brand !== 'Other' ? ` <span>·</span> ${esc(j.brand)}` : ''}</p>
       <h3 class="card__title"><button data-open="${j.id}">${esc(j.team)}</button></h3>
       <p class="card__kit">${esc(j.kit)} <span>${esc(j.season)}${j.fit === 'Women' ? ' · Women’s' : ''}</span></p>
       <div class="card__price">
@@ -526,7 +526,7 @@ function renderHome() {
         ${media(j, '', '(max-width: 860px) 42vw, 30vw')}
       </button>
       <div class="podium__body">
-        <p class="card__meta">${esc(j.league)} <span>·</span> ${esc(j.brand)}</p>
+        <p class="card__meta">${esc(j.league)}${j.brand !== 'Other' ? ` <span>·</span> ${esc(j.brand)}` : ''}</p>
         <h3 class="podium__title"><button data-open="${j.id}">${esc(j.team)}</button></h3>
         <p class="card__kit">${esc(j.kit)} <span>${esc(j.season)}</span></p>
         <p class="podium__rankline">${esc(bestRankLabel(j)) || `Stocked by ${j.storeCount} stores`}</p>
@@ -625,7 +625,7 @@ function renderDetailHTML(j) {
       </div>
 
       <div class="detail__info">
-        <p class="eyebrow">${esc(j.brand)} · ${esc(j.season)}${j.fit === 'Women' ? ' · Women’s' : ''}</p>
+        <p class="eyebrow">${j.brand !== 'Other' ? `${esc(j.brand)} · ` : ''}${esc(j.season)}${j.fit === 'Women' ? ' · Women’s' : ''}</p>
         <h2 id="detailTitle" class="detail__title">${esc(j.team)} <em>${esc(j.kit)}</em></h2>
 
         ${best ? `<div class="bestbox">

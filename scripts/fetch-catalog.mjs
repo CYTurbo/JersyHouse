@@ -187,7 +187,8 @@ const NOT_A_SHIRT = word([
   'poster', 'card', 'trophy', 'ball', 'mini ?kit', 'baby', 'infant', 'bib', 'box set', 'windrunner', 'windbreaker', 'gilet', 'vest',
   'sweater', 'half zip', 'quarter zip', '1/4 zip', 'pants', 'bottoms', 'boots?', 'gloves', 'shin', 'bag', 'mug', 'badge', 'pin',
   'flag', 'keyring', 'framed?', 'book', 'sticker', 'towel', 'pyjamas?', 'robe', 'singlet', 'tank', 'beanie', 'backpack',
-  'photo', 'print', 'canvas', 'dress', 'skirt', 'leggings?', 'kids?', "kid's", 'youth', 'juniors?', 'boys', 'girls', 'toddler',
+  'photo', 'print', 'canvas', 'coasters?', 'mugs?', 'tea ?cups?', 'coffee ?cups?', 'key ?chains?', 'key ?rings?', 'magnets?', 'bottles?', 'cushions?', 'pillows?',
+  'phone', 'covers?', 'wallets?', 'lanyards?', 'wrist ?bands?', 'posters?', 'stickers?', 'decals?', 'gift', 'miniature', 'dress', 'skirt', 'leggings?', 'kids?', "kid's", 'youth', 'juniors?', 'boys', 'girls', 'toddler',
   'child(ren)?', 'infants?', 'figure', 'replica trophy', 'template', 'track jack', 'baseball', 'nsw', 'woven', 'overshirt',
   'camp collar', 'graphic', 'lifestyle', 'travel', 'presentation', 'rain', 'fleece', 'crew', 'knit', 'jersey dress',
 ].join('|'));
@@ -235,6 +236,9 @@ function seasonOf(t) {
 function kitOf(t) {
   // brand collaborations ("adidas x NTS", "Nike x Kobe") are special editions, not the regular kit
   if (/(adidas|nike|puma|umbro|kappa|new balance|castore|hummel|macron)\s+x\s+[a-z]/.test(t)) return 'Special';
+  // design editions, concept and tribute shirts are not the club's real home/away kit
+  // ("Fan Edition" / "Player Edition" / "2 Star Edition" are real kits and stay put)
+  if (/(?<!fan|player|star|\d)\s+edition\b/.test(t) || word('concept|dragon|anime|tribute|fan[- ]made|graphic|lifestyle|icon edition').test(t)) return 'Special';
   if (word('goalkeeper|gk|keeper').test(t)) return 'Goalkeeper';
   if (word('third').test(t)) return 'Third';
   if (word('fourth').test(t)) return 'Fourth';
@@ -320,6 +324,8 @@ function parseProduct(store, p) {
   const priced = (avail.length ? avail : p.variants).map(v => ({ price: +v.price, cmp: +(v.compare_at_price || 0) }));
   const cheapest = priced.reduce((a, b) => (b.price < a.price ? b : a));
   const fx = FX_TO_USD[store.currency];
+  // No shirt sells for under ~$5 (₹420); cheaper items are accessories that slipped past the title filter.
+  if (cheapest.price * fx < 5) return null;
   const rrpLocal = Math.max(cheapest.price, cheapest.cmp || 0);
 
   return {
@@ -456,7 +462,8 @@ async function main() {
         // fill up to 5 angles from other licensed listings; unofficial photos only if nothing else.
         const ranked = [...offers].filter(o => o.images.length || o.image).sort((a, b) =>
           (b.licensed - a.licensed) || (Math.min(b.imgW, 1600) - Math.min(a.imgW, 1600)) || (b.images.length - a.images.length) || (b.inStock - a.inStock));
-        const pool = ranked.some(o => o.licensed) ? ranked.filter(o => o.licensed) : ranked;
+        // Official photos only: licensed sellers' photos. Unofficial copy sellers' photos are never shown.
+        const pool = ranked.filter(o => o.licensed);
         const images = [];
         for (const o of pool) {
           for (const u of (o.images.length ? o.images : [o.image])) if (u && !images.includes(u) && images.length < 5) images.push(u);
@@ -465,7 +472,7 @@ async function main() {
         }
         return { image: images[0] ?? null, images };
       })(),
-      offers: offers.map(({ handle, images, imgW, ...o }) => ({ ...o, handle })),
+      offers: offers.map(({ handle, images, imgW, ...o }) => ({ ...o, handle, image: o.licensed ? o.image : null })),
       minPrice, maxPrice: Math.max(...pool.map(o => o.price)),
       storeCount: new Set(offers.map(o => o.storeId)).size,
       inStock: inStock.length > 0,
