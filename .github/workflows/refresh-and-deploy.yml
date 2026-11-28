@@ -40,6 +40,8 @@ jobs:
             echo "No price changes today."
           else
             git commit -m "Refresh catalogue $(date -u +%F)"
+            # the branch may have moved while this job ran; only data/ changed here
+            git pull --rebase -X theirs origin "${GITHUB_REF_NAME}"
             git push
           fi
 
