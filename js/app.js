@@ -21,6 +21,9 @@ const store = {
   set(k, v) { try { localStorage.setItem('jh:' + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
 };
 
+/** Display name of the kit: the edition ("× Coldplay", "Messi Farewell") or Home/Away/Third… */
+const kitName = j => j.edition || j.kit;
+
 // Kit art adapter: real jerseys carry team colours [primary, secondary]
 const artOf = j => ({ ...j, crest: j.team.split(/\s+/).map(w => w[0]).join('').slice(0, 4).toUpperCase(), retro: j.era === 'classic',
   colors: { p: j.colors[0], s: j.colors[1], t: j.colors[1], pattern: 'solid' } });
@@ -66,6 +69,7 @@ function galleryHTML(j) {
              </figcaption>`
           : photoTag(sl.src, `${j.title}, ${sl.label.toLowerCase()}`, '(max-width: 860px) 92vw, 560px', '', i === 0)}
       </figure>`).join('')}
+      ${j.photoSource === 'seller' ? `<span class="gallery__src">Seller’s photo · ${esc(STORE_BY_ID[j.photoStore]?.name ?? '')}</span>` : ''}
       ${slides.length > 1 ? `<button class="gallery__nav gallery__nav--prev" data-gal="-1" aria-label="Previous photo"><svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
       <button class="gallery__nav gallery__nav--next" data-gal="1" aria-label="Next photo"><svg class="i" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
       <span class="gallery__count" data-gal-count>1 / ${slides.length}</span>` : ''}
@@ -199,7 +203,7 @@ function offerMatches(o, f, ignore) {
 }
 
 const HAY = new Map(CATALOG.map(j => [j.id,
-  `${j.team} ${j.league} ${j.brand} ${j.kit} ${j.season} ${j.fit === 'Women' ? 'women womens' : ''} ${j.era === 'classic' ? 'retro classic vintage' : 'current'} ${j.national ? 'national' : 'club'} ${j.offers.map(o => `${o.printing || ''} ${o.title}`).join(' ')}`
+  `${j.team} ${j.league} ${j.brand} ${j.kit} ${j.edition || ''} ${j.season} ${j.fit === 'Women' ? 'women womens' : ''} ${j.era === 'classic' ? 'retro classic vintage' : 'current'} ${j.national ? 'national' : 'club'} ${j.offers.map(o => `${o.printing || ''} ${o.title}`).join(' ')}`
     .toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')]));
 function textMatch(j, q) {
   if (!q) return true;
@@ -396,7 +400,7 @@ function cardHTML(r, i) {
     <div class="card__body">
       <p class="card__meta">${esc(j.league)}${j.brand !== 'Other' ? ` <span>·</span> ${esc(j.brand)}` : ''}</p>
       <h3 class="card__title"><button data-open="${j.id}">${esc(j.team)}</button></h3>
-      <p class="card__kit">${esc(j.kit)} <span>${esc(j.season)}${j.fit === 'Women' ? ' · Women’s' : ''}</span></p>
+      <p class="card__kit">${esc(kitName(j))} <span>${esc(j.season)}${j.fit === 'Women' ? ' · Women’s' : ''}</span></p>
       <div class="card__price">
         <span class="from">${offers.length > 1 ? 'from' : ''}</span>
         <b>${money(minPrice)}</b>
@@ -528,7 +532,7 @@ function renderHome() {
       <div class="podium__body">
         <p class="card__meta">${esc(j.league)}${j.brand !== 'Other' ? ` <span>·</span> ${esc(j.brand)}` : ''}</p>
         <h3 class="podium__title"><button data-open="${j.id}">${esc(j.team)}</button></h3>
-        <p class="card__kit">${esc(j.kit)} <span>${esc(j.season)}</span></p>
+        <p class="card__kit">${esc(kitName(j))} <span>${esc(j.season)}</span></p>
         <p class="podium__rankline">${esc(bestRankLabel(j)) || `Stocked by ${j.storeCount} stores`}</p>
         <div class="podium__foot">
           <div class="card__price"><span class="from">${j.offers.length > 1 ? 'from' : ''}</span><b>${money(r.minPrice)}</b></div>
@@ -602,7 +606,7 @@ function renderDetailHTML(j) {
   dlg.innerHTML = `
   <div class="sheet__inner detail" style="--c1:${j.colors[0]};--c2:${j.colors[1]}">
     <header class="sheet__bar">
-      <p class="crumbs">${esc(j.league)} <span>/</span> ${esc(j.team)} <span>/</span> ${esc(j.kit)} ${esc(j.season)}</p>
+      <p class="crumbs">${esc(j.league)} <span>/</span> ${esc(j.team)} <span>/</span> ${esc(kitName(j))} ${esc(j.season)}</p>
       <div class="sheet__bar-actions">
         <button class="icon-btn" data-share aria-label="Copy link"><svg class="i" viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg></button>
         <button class="icon-btn ${saved ? 'is-on' : ''}" data-save="${j.id}" aria-pressed="${saved}" aria-label="Save"><svg class="i" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9.2-9A5 5 0 0 1 12 6a5 5 0 0 1 9.2 5c-2.2 4.6-9.2 9-9.2 9z"/></svg></button>
@@ -626,7 +630,7 @@ function renderDetailHTML(j) {
 
       <div class="detail__info">
         <p class="eyebrow">${j.brand !== 'Other' ? `${esc(j.brand)} · ` : ''}${esc(j.season)}${j.fit === 'Women' ? ' · Women’s' : ''}</p>
-        <h2 id="detailTitle" class="detail__title">${esc(j.team)} <em>${esc(j.kit)}</em></h2>
+        <h2 id="detailTitle" class="detail__title">${esc(j.team)} <em>${esc(kitName(j))}</em></h2>
 
         ${best ? `<div class="bestbox">
           <div>
@@ -737,7 +741,7 @@ function similarHTML(j) {
     ${sim.map(x => `<button class="mini" data-open="${x.id}" style="--c1:${x.colors[0]}">
       <span class="mini__art ${x.image ? 'has-photo' : ''}">${media(x)}</span>
       <span class="mini__t">${esc(x.team)}</span>
-      <span class="mini__s">${esc(x.kit)} ${esc(x.season)} · from ${money(x.minPrice, { compact: true })}</span>
+      <span class="mini__s">${esc(kitName(x))} ${esc(x.season)} · from ${money(x.minPrice, { compact: true })}</span>
     </button>`).join('')}
   </div></section>`;
 }
@@ -751,7 +755,7 @@ function renderTray() {
   document.body.classList.toggle('has-tray', state.compare.length > 0);
   $('#trayItems').innerHTML = state.compare.map(id => {
     const j = BY_ID[id];
-    return `<div class="tray__item"><span class="tray__art ${j.image ? 'has-photo' : ''}">${media(j)}</span><span><b>${esc(j.team)}</b><small>${esc(j.kit)} ${esc(j.season)}</small></span><button class="icon-btn icon-btn--sm" data-uncompare="${id}" aria-label="Remove ${esc(j.title)}"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`;
+    return `<div class="tray__item"><span class="tray__art ${j.image ? 'has-photo' : ''}">${media(j)}</span><span><b>${esc(j.team)}</b><small>${esc(kitName(j))} ${esc(j.season)}</small></span><button class="icon-btn icon-btn--sm" data-uncompare="${id}" aria-label="Remove ${esc(j.title)}"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`;
   }).join('') + (state.compare.length < 3 ? `<div class="tray__slot">${state.compare.length === 1 ? 'Add 1–2 more' : 'Add 1 more'}</div>` : '');
   $('#trayCompare').disabled = state.compare.length < 2;
 }
@@ -784,7 +788,7 @@ function renderCompare() {
   $('#compare').innerHTML = `<div class="sheet__inner">
     <header class="sheet__bar"><h2 class="sheet__title">Side by side</h2><button class="icon-btn" data-close aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
     <div class="cmp-scroll"><div class="cmp-table" style="--cols:${items.length}">
-      <div class="cmp-row cmp-row--head"><div></div>${items.map(j => `<div class="cmp-head" style="--c1:${j.colors[0]}"><button data-open="${j.id}" class="cmp-art ${j.image ? 'has-photo' : ''}">${media(j)}</button><b>${esc(j.team)}</b><small>${esc(j.kit)} ${esc(j.season)}</small></div>`).join('')}</div>
+      <div class="cmp-row cmp-row--head"><div></div>${items.map(j => `<div class="cmp-head" style="--c1:${j.colors[0]}"><button data-open="${j.id}" class="cmp-art ${j.image ? 'has-photo' : ''}">${media(j)}</button><b>${esc(j.team)}</b><small>${esc(kitName(j))} ${esc(j.season)}</small></div>`).join('')}</div>
       ${rows.map(([label, show, val, best]) => {
         let winner = null;
         if (val && best) { const vals = items.map(val); const target = best === 'min' ? Math.min(...vals) : Math.max(...vals); if (vals.filter(v => v === target).length === 1) winner = vals.indexOf(target); }
@@ -817,7 +821,7 @@ function renderWishlist() {
     <header class="sheet__bar"><h2 class="sheet__title">Saved <span class="muted">${items.length}</span></h2><button class="icon-btn" data-close aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
     ${items.length ? `<ul class="wish">${items.map(j => `<li class="wish__item">
       <button class="wish__art ${j.image ? 'has-photo' : ''}" data-open="${j.id}" style="--c1:${j.colors[0]}">${media(j)}</button>
-      <div class="wish__text"><button data-open="${j.id}"><b>${esc(j.team)}</b></button><small>${esc(j.kit)} ${esc(j.season)} · ${j.storeCount} store${j.storeCount > 1 ? 's' : ''}</small><span class="wish__price">from ${money(j.minPrice)}</span></div>
+      <div class="wish__text"><button data-open="${j.id}"><b>${esc(j.team)}</b></button><small>${esc(kitName(j))} ${esc(j.season)} · ${j.storeCount} store${j.storeCount > 1 ? 's' : ''}</small><span class="wish__price">from ${money(j.minPrice)}</span></div>
       <button class="icon-btn icon-btn--sm" data-save="${j.id}" aria-label="Remove"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </li>`).join('')}</ul>
     <div class="wish__foot"><span>Lowest total</span><b>${money(total)}</b></div>` :

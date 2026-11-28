@@ -208,7 +208,7 @@ const ALIASES = TEAMS.flatMap(([name, league, colors, ...aliases]) =>
 
 export function findTeam(title) {
   const t = norm(title);
-  for (const al of ALIASES) if (al.re.test(t)) return { name: al.name, league: al.league, colors: al.colors, national: al.league === INT };
+  for (const al of ALIASES) if (al.re.test(t)) return { name: al.name, league: al.league, colors: al.colors, national: al.league === INT, alias: al.a };
   return null;
 }
 export { norm };
