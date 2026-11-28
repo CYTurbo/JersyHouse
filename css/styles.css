@@ -798,3 +798,6 @@ code { font-size: .9em; background: var(--surface-2); padding: 1px 5px; border-r
 .offer--unofficial .offer__total { font-weight: 600; }
 .offers-group--unofficial { padding: 14px; border-radius: 18px; background: color-mix(in srgb, var(--surface-2) 60%, transparent); border: 1px dashed var(--line-2); }
 .vchip--unofficial { color: var(--faint); border-style: dashed; }
+.offer__meta .lic-badge { color: #2a1d05; }
+.offer__meta .unof-badge { color: var(--muted); }
+.offer__meta .lic-badge, .offer__meta .unof-badge { margin-right: 4px; }
