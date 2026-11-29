@@ -430,7 +430,8 @@ function parseProduct(store, p) {
   const rrpLocal = Math.max(cheapest.price, cheapest.cmp || 0);
 
   return {
-    key: [team.name, edition ? `Special:${edition}` : kit, season.label, fit].join('|'),
+    // "1998", "1998/99" and "Current" (club stores) for the same start year are the same shirt: one page
+    key: [team.name, edition ? `Special:${edition}` : kit, /^(\d{4}(\/\d{2})?|Current)$/.test(season.label) ? `Y${season.start}` : season.label, fit].join('|'),
     team, season, era, fit, kit: edition ? 'Special' : kit, edition,
     offer: {
       storeId: store.id,
@@ -495,8 +496,8 @@ async function main() {
         if (!parsed) continue;
         kept++;
         let g = groups.get(parsed.key);
-        if (!g) groups.set(parsed.key, g = { ...parsed, offers: [] });
-        g.offers.push(parsed.offer);
+        if (!g) groups.set(parsed.key, g = { ...parsed, offers: [], labels: {} });
+        g.offers.push(parsed.offer); g.labels[parsed.season.label] = (g.labels[parsed.season.label] || 0) + 1;
       }
       console.log(`   ${handle}: ${products.length} products`);
     }
@@ -528,8 +529,8 @@ async function main() {
     if (!parsed) { console.warn(`  ! could not parse manual listing: ${l.title}`); continue; }
     if (l.version) parsed.offer.version = l.version;
     let g = groups.get(parsed.key);
-    if (!g) groups.set(parsed.key, g = { ...parsed, offers: [] });
-    g.offers.push(parsed.offer);
+    if (!g) groups.set(parsed.key, g = { ...parsed, offers: [], labels: {} });
+    g.offers.push(parsed.offer); g.labels[parsed.season.label] = (g.labels[parsed.season.label] || 0) + 1;
   }
 
   // Build jerseys
@@ -538,7 +539,12 @@ async function main() {
   try { history = JSON.parse(await readFile(HISTORY, 'utf8')); } catch { /* first run */ }
 
   const jerseys = [];
+  const keyToId = new Map();
   for (const g of groups.values()) {
+    // season label: the most-used one, preferring the "1998/99" form, never "Current" when a real one exists
+    const lbl = Object.entries(g.labels).sort((a, b) => ((b[0] !== 'Current') - (a[0] !== 'Current')) ||
+      (b[0].includes('/') - a[0].includes('/')) || (b[1] - a[1]))[0][0];
+    g.season = { ...g.season, label: lbl };
     const offers = g.offers.sort((a, b) => (b.inStock - a.inStock) || a.price - b.price);
     const inStock = offers.filter(o => o.inStock);
     const pool = inStock.length ? inStock : offers;
@@ -548,6 +554,7 @@ async function main() {
     for (const o of (brandSrc.length ? brandSrc : offers)) brandCounts[o.brand] = (brandCounts[o.brand] || 0) + 1;
     const brand = Object.entries(brandCounts).sort((a, b) => b[1] - a[1])[0][0];
     const id = slug(`${g.team.name}-${g.edition ?? g.kit}-${g.season.label}-${g.fit === 'Women' ? 'womens' : ''}`);
+    keyToId.set(g.key, id);
     const minPrice = Math.min(...pool.map(o => o.price));
     // Daily lowest-price history, accumulated across runs
     const h = history[id] ?? [];
@@ -632,7 +639,7 @@ async function main() {
   // Best sellers: reciprocal rank across real sales rankings (WooCommerce shops' recorded
   // total sales) and stores' own curated best-seller lists (weighted half).
   const byKey = new Map(jerseys.map(j => [j.id, j]));
-  const idOf = parsed => parsed && slug(`${parsed.team.name}-${parsed.edition ?? parsed.kit}-${parsed.season.label}-${parsed.fit === 'Women' ? 'womens' : ''}`);
+  const idOf = parsed => parsed && keyToId.get(parsed.key);
   for (const list of bestLists) {
     let rank = 0;
     const seen = new Set();
