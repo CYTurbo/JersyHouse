@@ -94,7 +94,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /** Read an image's pixel size from its first bytes (JPEG / PNG / WebP), without downloading it all. */
 async function probeImageSize(url) {
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': UA, Range: 'bytes=0-131071' } });
+    const res = await fetch(url, { headers: { 'User-Agent': UA, Range: 'bytes=0-49151' } });
     if (!res.ok && res.status !== 206) return null;
     const b = new Uint8Array(await res.arrayBuffer());
     const u16 = i => (b[i] << 8) | b[i + 1], le16 = i => b[i] | (b[i + 1] << 8), le24 = i => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16);
@@ -549,28 +549,20 @@ async function main() {
       title: `${g.team.name} ${g.edition ?? g.kit} ${g.season.label}${g.fit === 'Women' ? " (Women's)" : ''}`,
       edition: g.edition ?? null,
       ...(() => {
-        // Photo set: licensed sellers first, sharpest and most complete photo set first;
-        // fill up to 5 angles from other licensed listings; unofficial photos only if nothing else.
-        const ranked = [...offers].filter(o => o.images.length || o.image).sort((a, b) =>
-          (b.licensed - a.licensed) || (Math.min(b.imgW, 1600) - Math.min(a.imgW, 1600)) || (b.images.length - a.images.length) || (b.inStock - a.inStock));
-        // Official photos first (licensed sellers). If there are none, fall back to the selling shop's
-        // own product photo, only from shops whose photos are clean and large (sellerPhotos rank).
-        let pool = ranked.filter(o => o.licensed);
-        let photoSource = 'official';
-        if (!pool.length) {
-          const rankOf = o => STORES.find(st => st.id === o.storeId)?.sellerPhotos ?? 0;
-          pool = ranked.filter(o => rankOf(o) > 0).sort((a, b) => rankOf(a) - rankOf(b));
-          photoSource = pool.length ? 'seller' : null;
-        }
-        const images = [];
-        for (const o of pool) {
-          for (const u of (o.images.length ? o.images : [o.image])) if (u && !images.includes(u) && images.length < 5) images.push(u);
+        // Photo plan: official (licensed) photos first, sharpest listing first. Gaps are filled later
+        // (post-pass) from other listings of the same jersey, up to 5 photos.
+        const rankOf = o => (o.licensed ? 0 : (STORES.find(st => st.id === o.storeId)?.sellerPhotos ?? 99));
+        const withPics = [...offers].filter(o => (o.images.length || o.image) && rankOf(o) < 99);
+        const lic = withPics.filter(o => o.licensed).sort((a, b) =>
+          (Math.min(b.imgW, 1600) - Math.min(a.imgW, 1600)) || (b.images.length - a.images.length) || (b.inStock - a.inStock));
+        const images = [], sources = [];
+        for (const o of lic) {
+          for (const u of (o.images.length ? o.images : [o.image])) if (u && !images.includes(u) && images.length < 5) { images.push(u); sources.push({ storeId: o.storeId, official: true }); }
           if (images.length >= 5) break;
-          if (images.length >= 3 && o !== pool[0]) break; // don't mix too many stores' photo styles
-          if (photoSource === 'seller') break; // seller photos: one listing's photo set only
         }
-        return { image: images[0] ?? null, images, photoSource: images.length ? photoSource : null, photoStore: images.length ? pool[0].storeId : null,
-          _sellerCandidates: photoSource === 'seller' ? pool.map(o => ({ storeId: o.storeId, images: o.images.length ? o.images : [o.image] })) : null };
+        const sellers = withPics.filter(o => !o.licensed).sort((a, b) => rankOf(a) - rankOf(b) || (b.images.length - a.images.length));
+        return { image: images[0] ?? null, images, imageSources: sources,
+          _fill: images.length < 5 ? sellers.map(o => ({ storeId: o.storeId, images: o.images.length ? o.images : [o.image] })) : null };
       })(),
       offers: offers.map(({ handle, images, imgW, ...o }) => ({ ...o, handle, image: o.licensed ? o.image : null })),
       minPrice, maxPrice: Math.max(...pool.map(o => o.price)),
@@ -581,35 +573,34 @@ async function main() {
     });
   }
 
-  // Seller photos: their feeds don't report sizes, so measure them and keep only sharp ones (>= 800px short side).
-  const needy = jerseys.filter(j => j._sellerCandidates);
-  let measured = 0, kept = 0;
-  await mapLimit(needy, 6, async j => {
-    // measure every candidate once, then pick: a listing with photos >= 800px, else >= 600px
-    const measuredSets = [];
-    for (const cand of j._sellerCandidates.slice(0, 6)) {
-      const sized = [];
-      for (const u of cand.images.slice(0, 5)) {
-        const sz = await probeImageSize(u); measured++;
-        if (sz) sized.push({ u, min: Math.min(sz.w, sz.h) });
-      }
-      measuredSets.push({ storeId: cand.storeId, sized });
-      if (sized.some(x => x.min >= 800)) break; // good enough, stop early
+  // Fill galleries to 5 photos with the selling shops' own photos. Their feeds don't report sizes, so
+  // each photo is measured first: >= 600px short side, or >= 480px when the jersey has fewer than 2 photos.
+  const needy = jerseys.filter(j => j._fill?.length);
+  let measured = 0, added = 0;
+  await mapLimit(needy, 8, async j => {
+    const pending = [];
+    for (const cand of j._fill.slice(0, 8)) for (const u of cand.images.slice(0, 5)) if (!j.images.includes(u)) pending.push({ u, storeId: cand.storeId });
+    const small = [];
+    for (const { u, storeId } of pending) {
+      if (j.images.length >= 5) break;
+      const sz = await probeImageSize(u); measured++;
+      if (!sz) continue;
+      const min = Math.min(sz.w, sz.h);
+      if (min >= 600) { j.images.push(u); j.imageSources.push({ storeId, official: false, px: min }); added++; }
+      else if (min >= 480) small.push({ u, storeId, px: min });
     }
-    let chosen = null;
-    for (const floor of [800, 600, 480]) {
-      for (const set of measuredSets) {
-        const good = set.sized.filter(x => x.min >= floor).map(x => x.u);
-        if (good.length) { chosen = { storeId: set.storeId, images: good }; break; }
-      }
-      if (chosen) break;
+    for (const x of small) {
+      if (j.images.length >= 2) break;
+      j.images.push(x.u); j.imageSources.push({ storeId: x.storeId, official: false, px: x.px }); added++;
     }
-    if (chosen) { j.images = chosen.images; j.image = chosen.images[0]; j.photoStore = chosen.storeId; kept++; }
-    else { j.images = []; j.image = null; j.photoSource = null; j.photoStore = null; }
-    delete j._sellerCandidates;
+    j.image = j.images[0] ?? null;
   });
-  for (const j of jerseys) delete j._sellerCandidates;
-  console.log(`  seller photos: measured ${measured} images, ${kept}/${needy.length} jerseys got sharp seller photos`);
+  for (const j of jerseys) {
+    delete j._fill;
+    j.photoSource = j.imageSources[0] ? (j.imageSources[0].official ? 'official' : 'seller') : null;
+    j.photoStore = j.imageSources[0]?.storeId ?? null;
+  }
+  console.log(`  photos: measured ${measured} seller images, added ${added}; ${jerseys.filter(j => j.images.length >= 4).length}/${jerseys.length} jerseys have 4+ photos`);
 
   // Best sellers: reciprocal rank across real sales rankings (WooCommerce shops' recorded
   // total sales) and stores' own curated best-seller lists (weighted half).

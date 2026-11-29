@@ -80,7 +80,7 @@ It recognises the team, season, kit (home/away/third/GK), version (player, fan, 
 
 **Top 3 best sellers.** Ranked from real sales data where shops publish it: WooCommerce shops can list products by `popularity`, which is their recorded total sales, so the fetcher reads the top 60 from Zeal Evince, The Jersey Arena, FootballMonk and Elite Jersey. COPA's and FIFA Store's curated best-seller lists count at half weight. Each list contributes 1/rank per jersey; the page names the sources. Caveats: these are all-time totals, mostly from unofficial-copy shops in India. Official brands don't publish sales figures.
 
-**Photo quality.** Product photos smaller than 900px are skipped (when the feed reports a size), and iconic photos must come from an original at least 2400px wide.
+**Photos.** Each jersey gets up to 5 photos: official photos from licensed sellers first, then the selling shops' own photos (labelled "Seller's photo · shop"). Seller photos are measured before use (at least 600px, or 480px when nothing better exists). Photos under 800px are AI-upscaled 4× with Real-ESRGAN General x4v3 (`scripts/upscale-images.py`, ONNX on CPU) and served from `img/up/`; the daily job only upscales new photos. Iconic team photos must come from originals of at least 2400px.
 
 ### Daily refresh & hosting (GitHub Actions + GitHub Pages, both free)
 

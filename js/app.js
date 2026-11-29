@@ -30,14 +30,14 @@ const artOf = j => ({ ...j, crest: j.team.split(/\s+/).map(w => w[0]).join('').s
 
 /** Ask the store's image CDN for the size we need (keeps photos sharp on high-DPI screens). */
 function imgAt(url, w) {
-  if (!url || url.startsWith('data:')) return url;
+  if (!url || url.startsWith('data:') || !/^https?:/.test(url)) return url;
   if (/cdn\.shopify|\/cdn\/shop\//.test(url)) return `${url.split('?')[0]}?width=${w}`;
   if (/images\.puma\.com/.test(url)) return url.replace(/w_\d+,h_\d+/, `w_${w},h_${w}`);
   return url;
 }
 function photoTag(url, alt, sizes, cls = '', eager = false) {
   const widths = [360, 540, 800, 1200, 1600];
-  const srcset = url.startsWith('data:') ? '' : `srcset="${widths.map(w => `${esc(imgAt(url, w))} ${w}w`).join(', ')}" sizes="${sizes}"`;
+  const srcset = url.startsWith('data:') || !/^https?:/.test(url) ? '' : `srcset="${widths.map(w => `${esc(imgAt(url, w))} ${w}w`).join(', ')}" sizes="${sizes}"`;
   return `<img class="photo ${cls}" src="${esc(imgAt(url, 800))}" ${srcset} alt="${esc(alt)}" ${eager ? '' : 'loading="lazy"'} decoding="async" referrerpolicy="no-referrer" />`;
 }
 const SIZES_CARD = '(max-width: 860px) 50vw, (max-width: 1400px) 25vw, 320px';
@@ -50,7 +50,7 @@ function media(j, cls = '', sizes = SIZES_CARD) {
 /* ---------- Photo gallery: store photos from different angles, then an iconic team photo ---------- */
 const jerseyPhotos = j => (j.images?.length ? j.images : [j.image]).filter(Boolean);
 function gallerySlides(j) {
-  const slides = jerseyPhotos(j).slice(0, j.iconic?.src ? 4 : 5).map((src, i) => ({ src, kind: 'product', label: i === 0 ? 'Front' : `Photo ${i + 1}` }));
+  const slides = jerseyPhotos(j).slice(0, j.iconic?.src ? 4 : 5).map((src, i) => ({ src, kind: 'product', label: i === 0 ? 'Front' : `Photo ${i + 1}`, source: j.imageSources?.[i] }));
   if (j.iconic?.src) slides.push({ src: j.iconic.src, kind: 'iconic', label: 'Iconic moment' });
   return slides;
 }
@@ -67,9 +67,9 @@ function galleryHTML(j) {
                <b>${esc(ic.caption)}</b>
                <span>Photo: ${esc(ic.artist)} · <a href="${esc(ic.licenseUrl || ic.source)}" target="_blank" rel="noopener">${esc(ic.license)}</a> · <a href="${esc(ic.source)}" target="_blank" rel="noopener">Wikimedia Commons</a></span>
              </figcaption>`
-          : photoTag(sl.src, `${j.title}, ${sl.label.toLowerCase()}`, '(max-width: 860px) 92vw, 560px', '', i === 0)}
+          : photoTag(sl.src, `${j.title}, ${sl.label.toLowerCase()}`, '(max-width: 860px) 92vw, 560px', '', i === 0) +
+            (sl.source && !sl.source.official ? `<span class="gallery__src">Seller’s photo · ${esc(STORE_BY_ID[sl.source.storeId]?.name ?? '')}</span>` : '')}
       </figure>`).join('')}
-      ${j.photoSource === 'seller' ? `<span class="gallery__src">Seller’s photo · ${esc(STORE_BY_ID[j.photoStore]?.name ?? '')}</span>` : ''}
       ${slides.length > 1 ? `<button class="gallery__nav gallery__nav--prev" data-gal="-1" aria-label="Previous photo"><svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
       <button class="gallery__nav gallery__nav--next" data-gal="1" aria-label="Next photo"><svg class="i" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
       <span class="gallery__count" data-gal-count>1 / ${slides.length}</span>` : ''}
