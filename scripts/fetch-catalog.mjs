@@ -61,7 +61,7 @@ const STORES = [
   { id: 'bvb', name: 'BVB Fanshop', host: 'shop.bvb.de', currency: 'EUR', country: 'DE', kind: 'retail', official: true, team: 'Borussia Dortmund',
     type: 'Official club store', collections: ['trikots-replica', 'trikots-authentic', 'sondertrikot', 'torwarttrikot', 'ausweichtrikot'] },
   // Unlicensed copy sellers (India). Listed separately and labelled on the site.
-  { id: 'fanaacs', name: 'Fanaacs', host: 'fanaacs.com', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false,
+  { id: 'fanaacs', name: 'Fanaacs', host: 'fanaacs.com', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false, sellerPhotos: 7,
     type: 'Unlicensed copies', collections: [{ handle: null, pages: 6 }] },
   { id: 'zealevince', name: 'Zeal Evince', host: 'zealevince.in', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false, sellerPhotos: 1,
     type: 'Unlicensed copies', source: 'woo', maxPages: 16, salesRank: true },
@@ -448,7 +448,7 @@ function parseProduct(store, p) {
 }
 
 /** Photos at least MIN_PHOTO px wide (unknown sizes are kept), so the gallery never shows blurry, upscaled images. */
-const MIN_PHOTO = 900;
+const MIN_PHOTO = 700;
 function sharpImages(images = []) {
   return images.filter(i => i?.src && (i.width == null || i.width >= MIN_PHOTO)).map(i => cleanImg(i.src));
 }
@@ -585,14 +585,24 @@ async function main() {
   const needy = jerseys.filter(j => j._sellerCandidates);
   let measured = 0, kept = 0;
   await mapLimit(needy, 6, async j => {
-    let chosen = null;
-    for (const cand of j._sellerCandidates) {
-      const good = [];
+    // measure every candidate once, then pick: a listing with photos >= 800px, else >= 600px
+    const measuredSets = [];
+    for (const cand of j._sellerCandidates.slice(0, 6)) {
+      const sized = [];
       for (const u of cand.images.slice(0, 5)) {
         const sz = await probeImageSize(u); measured++;
-        if (sz && Math.min(sz.w, sz.h) >= 800) good.push(u);
+        if (sz) sized.push({ u, min: Math.min(sz.w, sz.h) });
       }
-      if (good.length) { chosen = { storeId: cand.storeId, images: good }; break; }
+      measuredSets.push({ storeId: cand.storeId, sized });
+      if (sized.some(x => x.min >= 800)) break; // good enough, stop early
+    }
+    let chosen = null;
+    for (const floor of [800, 600, 480]) {
+      for (const set of measuredSets) {
+        const good = set.sized.filter(x => x.min >= floor).map(x => x.u);
+        if (good.length) { chosen = { storeId: set.storeId, images: good }; break; }
+      }
+      if (chosen) break;
     }
     if (chosen) { j.images = chosen.images; j.image = chosen.images[0]; j.photoStore = chosen.storeId; kept++; }
     else { j.images = []; j.image = null; j.photoSource = null; j.photoStore = null; }
