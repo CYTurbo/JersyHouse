@@ -60,6 +60,16 @@ const STORES = [
     type: 'Official club store', collections: ['milan-match-kit'] },
   { id: 'bvb', name: 'BVB Fanshop', host: 'shop.bvb.de', currency: 'EUR', country: 'DE', kind: 'retail', official: true, team: 'Borussia Dortmund',
     type: 'Official club store', collections: ['trikots-replica', 'trikots-authentic', 'sondertrikot', 'torwarttrikot', 'ausweichtrikot'] },
+  { id: 'napoli', name: 'SSC Napoli Store', host: 'store.sscnapoli.it', currency: 'EUR', country: 'IT', kind: 'retail', official: true, team: 'SSC Napoli',
+    type: 'Official club store', collections: ['ea7-maglie-gara', 'premium-special-edition-maglie-gara', 'premium-limited-edition-maglie-gara'] },
+  { id: 'asroma', name: 'AS Roma Store', host: 'store.asroma.com', currency: 'EUR', country: 'IT', kind: 'retail', official: true, team: 'AS Roma',
+    type: 'Official club store', collections: ['kit-gara'] },
+  { id: 'om', name: 'OM Boutique', host: 'boutique.om.fr', currency: 'EUR', country: 'FR', kind: 'retail', official: true, team: 'Olympique de Marseille',
+    type: 'Official club store', collections: ['maillots-officiels', 'maillots-gardien'] },
+  { id: 'nufc', name: 'Newcastle United Store', host: 'shop.newcastleunited.com', currency: 'GBP', country: 'UK', kind: 'retail', official: true, team: 'Newcastle United',
+    type: 'Official club store', collections: ['all-26-27-kit', 'all-25-26-kit'] },
+  { id: 'betis', name: 'Real Betis Store', host: 'shop.realbetisbalompie.es', currency: 'EUR', country: 'ES', kind: 'retail', official: true, team: 'Real Betis',
+    type: 'Official club store', collections: ['equipaciones-real-betis', 'equipacion-portero-real-betis'] },
   // Unlicensed copy sellers (India). Listed separately and labelled on the site.
   { id: 'fanaacs', name: 'Fanaacs', host: 'fanaacs.com', currency: 'INR', country: 'IN', kind: 'unofficial', licensed: false, sellerPhotos: 7,
     type: 'Unlicensed copies', collections: [{ handle: null, pages: 6 }] },
@@ -232,7 +242,7 @@ const NOT_A_SHIRT = word([
   'bambin[oa]', 'nin[oa]s?', 'kinder', "junior's", 'calentamiento', 'entrenamiento', 'allenamento', 'aufwarm\\w*', 'signed', 'firmada',
   'baloncesto', 'basket(ball)?', 'track ?suits?', 'warm ?up', 'cricket', 'strike top', 'name set', 'cropped', 'boots?', 'cleats?', 'lanyards?', 'wrist ?bands?', 'posters?', 'stickers?', 'decals?', 'gift', 'miniature', 'dress', 'skirt', 'leggings?', 'kids?', "kid's", 'youth', 'juniors?', 'boys', 'girls', 'toddler',
   'child(ren)?', 'infants?', 'figure', 'replica trophy', 'template', 'track jack', 'baseball', 'nsw', 'woven', 'overshirt',
-  'camp collar', 'graphic', 'lifestyle', 'travel', 'presentation', 'rain', 'fleece', 'crew', 'knit', 'jersey dress',
+  'giacca', 'pallone', 'mesi', 'enfants?', 'infantil', 'echarpe', 'bebes?', 'camp collar', 'graphic', 'lifestyle', 'travel', 'presentation', 'rain', 'fleece', 'crew', 'knit', 'jersey dress',
 ].join('|'));
 const KIDS_TAG = /(^|,)\s*(age_kids|kids|youth|junior)\s*(,|$)/i;
 
@@ -322,11 +332,11 @@ function kitOf(t) {
   // design editions, concept and tribute shirts are not the club's real home/away kit
   // ("Fan Edition" / "Player Edition" / "2 Star Edition" are real kits and stay put)
   if (/(?<!fan|player|star|\d)\s+edition\b/.test(t) || word('concept|dragon|anime|tribute|fan[- ]made|graphic|lifestyle|icon edition').test(t)) return 'Special';
-  if (word('goal ?keeper|gk|keeper|portero|torwart\\w*').test(t)) return 'Goalkeeper';
-  if (word('tercera|ausweich\\w*').test(t)) return 'Third';
+  if (word('goal ?keeper|gk|keeper|portero|portiere|gardien|torwart\\w*').test(t)) return 'Goalkeeper';
+  if (word('tercera|terza|ausweich\\w*').test(t)) return 'Third';
   if (word('cuarta').test(t)) return 'Fourth';
-  if (word('segunda|ausw(a|ae)rts\\w*').test(t)) return 'Away';
-  if (word('primera|heim\\w*').test(t)) return 'Home';
+  if (word('segunda|seconda|exterieur|ausw(a|ae)rts\\w*').test(t)) return 'Away';
+  if (word('primera|domicile|heim\\w*').test(t)) return 'Home';
   if (word('sondertrikot').test(t)) return 'Special';
   if (word('third').test(t)) return 'Third';
   if (word('fourth').test(t)) return 'Fourth';
