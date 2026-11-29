@@ -13,6 +13,7 @@
    (Behind an HTTPS proxy on Node >= 22.21:  NODE_USE_ENV_PROXY=1 node …)
    ========================================================================== */
 import { writeFile, readFile, mkdir } from 'node:fs/promises';
+import fs from 'node:fs';
 import { findTeam, norm } from './teams.mjs';
 
 const OUT = new URL('../data/catalog.json', import.meta.url);
@@ -584,27 +585,43 @@ async function main() {
   }
 
   // Fill galleries to 5 photos with the selling shops' own photos. Their feeds don't report sizes, so
-  // each photo is measured first: >= 600px short side, or >= 480px when the jersey has fewer than 2 photos.
+  // each photo is measured first: >= 600px short side, or >= 400px while the jersey has fewer than 3 photos.
   const needy = jerseys.filter(j => j._fill?.length);
   let measured = 0, added = 0;
-  await mapLimit(needy, 8, async j => {
+  // sizes are cached between runs (data/image-sizes.json); failed checks are retried with a pause
+  const SIZE_CACHE = new URL('../data/image-sizes.json', import.meta.url);
+  let sizeCache = {};
+  try { sizeCache = JSON.parse(fs.readFileSync(SIZE_CACHE, 'utf8')); } catch {}
+  const sizeOf = async u => {
+    if (sizeCache[u]) return { w: sizeCache[u][0], h: sizeCache[u][1] };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const sz = await probeImageSize(u); measured++;
+      if (sz?.w && sz?.h) { sizeCache[u] = [sz.w, sz.h]; return sz; }
+      await sleep(1500 * (attempt + 1));
+    }
+    return null;
+  };
+  await mapLimit(needy, 4, async j => {
     const pending = [];
     for (const cand of j._fill.slice(0, 8)) for (const u of cand.images.slice(0, 5)) if (!j.images.includes(u)) pending.push({ u, storeId: cand.storeId });
     const small = [];
     for (const { u, storeId } of pending) {
       if (j.images.length >= 5) break;
-      const sz = await probeImageSize(u); measured++;
+      const sz = await sizeOf(u);
       if (!sz) continue;
       const min = Math.min(sz.w, sz.h);
       if (min >= 600) { j.images.push(u); j.imageSources.push({ storeId, official: false, px: min }); added++; }
-      else if (min >= 480) small.push({ u, storeId, px: min });
+      else if (min >= 400) small.push({ u, storeId, px: min });
     }
-    for (const x of small) {
-      if (j.images.length >= 2) break;
+    // smaller photos (400-599px, AI-upscaled later) only while the gallery has fewer than 3
+    for (const x of small.sort((a, b) => b.px - a.px)) {
+      if (j.images.length >= 3) break;
       j.images.push(x.u); j.imageSources.push({ storeId: x.storeId, official: false, px: x.px }); added++;
     }
     j.image = j.images[0] ?? null;
   });
+  const live = new Set(jerseys.flatMap(j => j._fill?.flatMap(c => c.images) ?? []));
+  fs.writeFileSync(SIZE_CACHE, JSON.stringify(Object.fromEntries(Object.entries(sizeCache).filter(([u]) => live.has(u)))));
   for (const j of jerseys) {
     delete j._fill;
     j.photoSource = j.imageSources[0] ? (j.imageSources[0].official ? 'official' : 'seller') : null;
