@@ -28,6 +28,7 @@ The catalogue in `data/catalog.json` is built from the **public Shopify product 
 | Lovell Sports | Current club & national kits | GBP | Shopify feed |
 | PUMA India | Official PUMA club & national kits, incl. Bengaluru FC | INR | schema.org data on listing pages |
 | adidas India, Nike India | Official kits | INR | Hand-checked (`data/manual-listings.json`) |
+| Official club stores: FC Barcelona, Real Madrid, AC Milan, Borussia Dortmund, SSC Napoli, AS Roma, Olympique de Marseille, Newcastle United, Real Betis | That club's current kits, with official studio photos | EUR / GBP | Shopify feed |
 | Fanaacs | **Unofficial copies** | INR | Shopify feed |
 | Zeal Evince, The Jersey Arena, FootballMonk, Elite Jersey | **Unofficial copies** | INR | WooCommerce Store API |
 | The Dribble Store, Champions Kit | **Unofficial copies** | INR | Shopify feed |
@@ -43,6 +44,7 @@ Stores have a `licensed` flag in `scripts/fetch-catalog.mjs`. Unofficial sellers
 
 | Store | Reason |
 |---|---|
+| Official stores of Man Utd, Arsenal, Man City, Liverpool, Chelsea, Spurs, Juventus, Inter, PSG, Atlético, Aston Villa, Atalanta and others | No public product feed, or they block automated visitors. |
 | adidas India and Nike India (automatic checks), Ajio, Myntra, Kitbag, UK Soccer Shop, Classic Football Shirts, Subside, World Soccer Shop, soccer.com | Block automated visitors (HTTP 403 / bot protection). We don't try to get around that. |
 | Amazon India, Flipkart | Their terms prohibit scraping. Their affiliate programmes (Amazon Associates, Flipkart Affiliate) give legitimate product data for free once you're accepted. |
 | Unisport | robots.txt disallows product pages. |
